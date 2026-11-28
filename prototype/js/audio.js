@@ -63,7 +63,8 @@ DWR.Audio = (function () {
     crypt: "cathedral-in-the-forest.mp3",
     wilds: "forest-whisper-theme.mp3",
     forge: "determined-pursuit.mp3",
-    rift: "evening-of-chaos.mp3"
+    rift: "evening-of-chaos.mp3",
+    swamp: "cathedral-in-the-forest.mp3"
   };
   const music = new Map(), samples = new Map(), played = new Map();
   const clamp = value => Math.min(1, Math.max(0, value));

@@ -25,6 +25,8 @@ html, body {
   width: 1280px;
   height: 720px;
   transform: translate(-50%, -50%) scale(var(--stage-scale, 1));
+  -webkit-user-select: none;
+  user-select: none;
 }
 #game-canvas { position: absolute; inset: 0; background: var(--bg); }
 .screen {

@@ -9,7 +9,8 @@ DWR.Chars = (function () {
   const WALK_FRAMES = 16, FALL_FRAMES = 12;
   // За цикл опорная стопа проходит две длины шага в координатах карты.
   const WALK_CYCLE = { warrior: 48 / WARRIOR_RIG_BODY_PX, goblinW: 36 / 64, goblinKing: 32 / 64, skeletonW: 40 / 74,
-    wolfhound: 0.84, werewolf: 0.6, lycan: 0.45, "orc-shield": 0.56, "orc-axe": 0.59, krag: 0.46 };
+    wolfhound: 0.84, werewolf: 0.6, lycan: 0.45, "orc-shield": 0.56, "orc-axe": 0.59, krag: 0.46,
+    swampGhost: 0.9, swampVampire: 0.62, swampKnight: 0.54 };
   const RANGER_CLIPS = { multishot: "ranger-multishot", preciseShot: "ranger-precise" };
   const FALLEN_BOUNDS = { warrior: [64, 105, 113], priest: [54, 97, 114], ranger: [54, 103, 114] };
   // Внешний контур goblinK.png в пикселях позволяет опереть упавшего короля на спину.
@@ -462,7 +463,7 @@ DWR.Chars = (function () {
       const motion = attack ? DWR.ForgeMotion.attackPose(attack) : { pose, poseT: unit.poseT };
       ctx.save();
       hitFlash(ctx, unit);
-      DWR.ForgeMotion.draw(ctx, A.img[kind], { ...unit, kind, ...motion });
+      DWR.ForgeMotion.draw(ctx, A.img[kind], { ...unit, kind, ...motion, time });
       ctx.restore();
       return;
     }

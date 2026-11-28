@@ -8,7 +8,7 @@ DWR.Assets = (function () {
   // Версии загрузчика и графики независимы, чтобы обновление кода не сбрасывало кэш спрайтов.
   const versions = new URL(document.currentScript.src).searchParams;
   const version = versions.get("art"), heroVersion = versions.get("hero");
-  const menuVersion = versions.get("menu"), cityVersion = versions.get("city");
+  const menuVersion = versions.get("menu"), cityVersion = versions.get("city"), knightVersion = versions.get("knight");
   // Ключи боевых спрайтов совпадают с kind юнита.
   const SPRITES = ["warrior", "priest", "priest-release", "ranger",
                    "warrior-body", "warrior-upper", "warrior-fore", "warrior-blade",
@@ -35,6 +35,7 @@ DWR.Assets = (function () {
   }
   function assetUrl(src) {
     const revision = /^\.\.\/backgrounds\/dragon-city-\d{2}\.webp$/.test(src) ? cityVersion ?? version
+      : src === "swampKnight.webp" ? knightVersion ?? version
       : src.startsWith("menu-") ? menuVersion ?? version
       : /^(warrior|ranger|priest)(?:-|\.png$)/.test(src) ? heroVersion ?? version : version;
     return DIR + src + (revision ? "?v=" + encodeURIComponent(revision) : "");
@@ -61,10 +62,15 @@ DWR.Assets = (function () {
         for (const art of artIds(rooms)) {
           if (!img["room" + art]) img["room" + art] = loadOne(roomFile(art), group);
         }
+        if (id === "swamp" && !DWR.State.locationCleared(id)) {
+          img["lich-book"] = loadOne("lich-book.webp", group);
+          img["lich-book-comic"] = loadOne("../backgrounds/lich-book-comic.webp", group);
+        }
         const kinds = new Set(rooms.flatMap(room => room.fusion ? [...room.enemies, room.fusion] : room.enemies));
         for (const kind of [...kinds]) {
-          const summon = config.enemies[kind].dragon?.summon;
-          if (summon) kinds.add(summon.minion);
+          const enemy = config.enemies[kind], dragonSummon = enemy.dragon?.summon;
+          if (dragonSummon) kinds.add(dragonSummon.minion);
+          for (const minion of enemy.summon?.waves?.flat() ?? enemy.summon?.minions ?? []) kinds.add(minion);
         }
         for (const kind of kinds) {
           const enemy = config.enemies[kind];

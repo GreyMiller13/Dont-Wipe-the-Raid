@@ -77,9 +77,11 @@ DWR.Input = (function () {
       toCanvas(e);
       DWR.Run.onClick(api.x, api.y);
     });
-    cv.addEventListener("contextmenu", e => {
+    document.getElementById("stage").addEventListener("contextmenu", e => {
+      e.preventDefault();
+      if (e.target !== cv || !inGame()) return;
       toCanvas(e);
-      if (inGame() && DWR.Run.onContextMenu(api.x, api.y)) e.preventDefault();
+      DWR.Run.onContextMenu(api.x, api.y);
     });
     window.addEventListener("blur", () => {
       api.x = api.y = -1;

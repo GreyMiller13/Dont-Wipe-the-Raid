@@ -12,15 +12,17 @@ DWR.Sim = (function () {
   const ARROW_RELEASE = 4 / 6;
   const AUTO_MOTION = { warrior: 0.58, ranger: 0.60, priest: 0.94 };
   const SKILL_SWING = { multishot: 0.63, preciseShot: 0.75, powerStrike: 0.72 };
-  const controlled = unit => unit.effects.has("stunned") || unit.effects.has("frozen") || unit.effects.has("riftImpaled");
+  const controlled = unit => unit.effects.has("stunned") || unit.effects.has("frozen") ||
+    unit.effects.has("riftImpaled") || unit.effects.has("swampSleep");
   const arrowShots = new Set(["arrow", "enemyArrow", "multi", "precise"]);
-  const bossSpecialAttacks = new Set(["smash", "stunStrike", "dragonPaw", "dragonBreath"]);
-  const areaAttacks = new Set(["smash", "claw", "clawWave", "riftFireball", "dragonBreath"]);
+  const bossSpecialAttacks = new Set(["smash", "stunStrike", "dragonPaw", "dragonBreath", "swampMark", "swampVolley"]);
+  const areaAttacks = new Set(["smash", "claw", "clawWave", "riftFireball", "dragonBreath", "swampVolley", "swampSmash"]);
   const attackSkills = { fire: "fireball", slash: "powerStrike", multi: "multishot", precise: "preciseShot" };
   const targetedRiftMoves = new Set(["melee", "boulder", "fireball", "spike"]);
   const canRaise = kind => kind === "skeletonW" || kind === "skeletonA";
   const isSummonedWhelp = enemy => enemy.kind === "black-whelp" && enemy.summonedBy !== undefined;
   const acceptsFire = enemy => enemy.def.fireDamageMultiplier !== 0;
+  const reflectsDamage = enemy => enemy?.effects.has("swampReflect");
   const bombChargeKey = id => id === "noiseBomb" ? "noiseBombsLeft" : "bombsLeft";
   const soundCue = (run, cue, x) => run.fx.push({ type: "sound", cue, x });
 
@@ -84,6 +86,7 @@ DWR.Sim = (function () {
       }
     }
     run.fx.push({ type: "heal", unit: hero, amount, potion, critical, massHeal });
+    return amount;
   }
 
   function castPriestAuto(run, priest, battle) {
@@ -172,15 +175,23 @@ DWR.Sim = (function () {
     return !run.heroes.warrior.bypass && !enemy.bypass && !warriorObstructed(run, enemy) &&
       (enemy.x >= x || !run.enemies.some(unit => targetable(unit) && unit.x >= x));
   };
+  function warriorAttackTarget(run, warrior) {
+    const target = warriorTarget(run, warrior);
+    if (!reflectsDamage(target)) return target;
+    // Автоудар можно перенаправить только в пределах досягаемости и текущего строя.
+    return nearestEnemy(run, warrior.x, enemy => !reflectsDamage(enemy) && vulnerable(enemy) &&
+      withinSwordRange(run, enemy) && canWarriorTarget(run, enemy)) ?? target;
+  }
   function rangedTarget(run, x, include = () => true) {
+    const closest = matches => nearestEnemy(run, x, enemy => enemy.flanking && matches(enemy)) ?? nearestEnemy(run, x, matches);
     const canHit = enemy => vulnerable(enemy) && include(enemy);
-    return activeShield(run, x) ??
-      nearestEnemy(run, x, enemy => enemy.flanking && canHit(enemy)) ?? nearestEnemy(run, x, canHit);
+    return activeShield(run, x) ?? closest(enemy => canHit(enemy) && !reflectsDamage(enemy)) ?? closest(canHit);
   }
 
   function priestFireTarget(run, x) {
     const shield = activeShield(run, x);
-    const rear = !shield && nearestEnemy(run, x, enemy => enemy.x < x && vulnerable(enemy) && acceptsFire(enemy));
+    const rear = !shield && nearestEnemy(run, x, enemy => enemy.x < x && vulnerable(enemy) && acceptsFire(enemy) &&
+      !reflectsDamage(enemy));
     return { rear, target: shield || rear || rangedTarget(run, x, acceptsFire) };
   }
 
@@ -231,7 +242,8 @@ DWR.Sim = (function () {
     list.forEach((kind, i) => {
       const span = spawnTo - cfg.battle.enemyXFrom;
       const frac = list.length === 1 ? 0.5 : i / (list.length - 1);
-      const x = (cfg.enemies[kind].city?.spawnX ?? (cfg.battle.enemyXFrom + span * frac)) * cfg.canvas.w;
+      const def = cfg.enemies[kind];
+      const x = (def.spawnX ?? def.city?.spawnX ?? (cfg.battle.enemyXFrom + span * frac)) * cfg.canvas.w;
       run.enemies.push(createEnemy(kind, x, mm, i));
     });
     run.fusion = room.fusion ? { kind: room.fusion, parts: run.enemies.slice(), delay: null } : null;
@@ -254,10 +266,14 @@ DWR.Sim = (function () {
       guardT: def.guard?.initial ?? 0, stunStrikeT: def.stunStrike?.initial ?? 0,
       tornadoT: def.tornado?.initial ?? 0, shieldLowerT: 0,
       furnaceT: def.furnace?.interval ?? 0,
-      summonT: def.dragon?.summon?.initial ?? 0,
-      smashT: def.smash?.everySec || 0, howlT: def.howl?.initial ?? 0, freezeT: def.freeze?.initial ?? 0,
+      summonT: def.summon?.initial ?? def.dragon?.summon?.initial ?? 0,
+      smashT: def.smash ? (def.smash.initial ?? def.smash.everySec) + (def.smash.stagger ?? 0) * index : 0,
+      howlT: def.howl?.initial ?? 0, freezeT: def.freeze?.initial ?? 0,
       lane: (def.formationGap ?? (kind === "skeletonW" ? 36 : 0)) * (index % 2)
     };
+    if (def.swamp) Object.assign(enemy, { summonWave: 0, swampPhase: false, swampCastT: 0,
+      swampMarkT: def.swamp.mark.initial, swampVolleyT: def.swamp.volley.initial });
+    if (def.sleep) enemy.sleepT = 0;
     if (def.rift) enemy.rift = {
       cooldowns: Object.fromEntries(def.rift.moves.map(move => [move, C().riftMoves[move].initial])),
       motion: null, hidden: false, nextFire: false
@@ -268,7 +284,7 @@ DWR.Sim = (function () {
 
   function summonPopulation(run, lord) {
     const ritual = lord.ritual;
-    let count = ritual?.kind === "summon" && !ritual.hit ? lord.def.summon.minions.length : 0;
+    let count = ritual?.kind === "summon" && !ritual.hit ? ritual.minions.length : 0;
     for (const unit of run.enemies) {
       if (!unit.alive) continue;
       if (unit.summonedBy === lord.uid) count++;
@@ -292,7 +308,7 @@ DWR.Sim = (function () {
       if (!ritual.hit && ritual.t + 1e-9 >= ritual.duration) {
         ritual.hit = true;
         if (ritual.kind === "raise") finishRaise(run, caster, ritual.corpse);
-        else finishSummon(run, caster, ritual.reinforcements);
+        else finishSummon(run, caster, ritual);
       }
       if (ritual.t >= ritual.duration + C().battle.castReleaseFlash) caster.ritual = null;
       return true;
@@ -300,11 +316,16 @@ DWR.Sim = (function () {
     if (caster.attack) return false;
 
     if (summon && caster.summonT <= 0) {
-      if (summonPopulation(run, caster) + summon.minions.length > summon.maxActive) return false;
+      const minions = summon.waves?.[caster.summonWave] ?? summon.minions;
+      if (summonPopulation(run, caster) + minions.length > summon.maxActive) return false;
+      if (summon.unique?.some(kind => minions.includes(kind) &&
+          run.enemies.some(unit => unit.alive && unit.summonedBy === caster.uid && unit.kind === kind))) return false;
       const reinforcements = Boolean(caster.summoned);
+      const spawnPoints = summon.waves && minions.map((_, i) => Math.min(C().canvas.w - 40,
+        Math.max(caster.x - (minions.length - i) * 102, frontHero(run).x + 56 + 65 * i)));
       caster.ritual = { kind: "summon", t: 0, duration: reinforcements ? summon.repeatSeconds : summon.seconds,
-        hit: false, reinforcements };
-      caster.summonT = summon.cooldown;
+        hit: false, reinforcements, minions, spawnPoints };
+      caster.summonT = caster.swampPhase ? summon.phaseCooldown : summon.cooldown;
       return true;
     }
     if (!raise || caster.hasRaised) return false;
@@ -337,19 +358,25 @@ DWR.Sim = (function () {
     run.fx.push({ type: "raise", unit, corpse });
   }
 
-  function finishSummon(run, lord, reinforcements) {
+  function finishSummon(run, lord, ritual) {
+    const { reinforcements, spawnPoints } = ritual;
     const rearX = Math.min(...Object.values(run.heroes).filter(hero => hero.alive).map(hero => hero.x));
-    const minions = lord.def.summon.minions.map((kind, i, types) => {
-      const flanking = reinforcements && canRaise(kind);
-      const x = flanking ? Math.max(48 + 65 * i, rearX - 132 + 65 * i) : lord.x - (types.length - i) * 102;
-      const unit = createEnemy(kind, x, 1, i);
+    const minions = ritual.minions.map((kind, i, types) => {
+      const flanking = !spawnPoints && reinforcements && canRaise(kind);
+      const x = spawnPoints ? spawnPoints[i]
+        : flanking ? Math.max(48 + 65 * i, rearX - 132 + 65 * i) : lord.x - (types.length - i) * 102;
+      const unit = createEnemy(kind, x, lord.def.summon.multiplier ?? 1, i);
       unit.flanking = flanking;
       unit.summonedBy = lord.uid;
-      unit.noLoot = reinforcements;
+      unit.noLoot = Boolean(spawnPoints) || reinforcements;
       unit.facing = flanking ? 1 : -1;
       unit.appearT = 0.4;
       return unit;
     });
+    if (lord.def.swamp) {
+      lord.summonWave = (lord.summonWave + 1) % lord.def.summon.waves.length;
+      lord.swampVolleyT = Math.max(lord.swampVolleyT, lord.def.swamp.volley.afterSummon);
+    }
     lord.summoned = true;
     run.enemies.push(...minions);
     run.fx.push({ type: "summon", minions, caster: lord });
@@ -376,7 +403,7 @@ DWR.Sim = (function () {
       if (hero.blockT > 0) d *= (1 - C().skills.block.dmgReduce);
     }
     for (const id of hero.effects.keys()) d *= C().effects[id]?.damageTakenMultiplier ?? 1;
-    damageHero(run, hero, Math.max(1, Math.round(d)), enemy.kind, ability, target);
+    return damageHero(run, hero, Math.max(1, Math.round(d)), enemy.kind, ability, target);
   }
 
   function damageRecipient(run, hero) {
@@ -395,6 +422,7 @@ DWR.Sim = (function () {
       amount -= absorbed;
       if (amount <= 1e-9) return;
     }
+    const dealt = Math.min(amount, hero.hp);
     hero.hp -= amount;
     run.fx.push({ type: "hurt", unit: hero, amount, kind });
     if (hero.hp <= 0) {
@@ -409,6 +437,7 @@ DWR.Sim = (function () {
       run.events.push({ type: "heroDead", hero });
       if (!frontHero(run)) { run.over = "wipe"; run.events.push({ type: "wipe" }); }
     }
+    return dealt;
   }
   function hitEnemy(run, e, dmg, critical, caster, skill, melee = false) {
     if (!vulnerable(e)) return false;
@@ -418,6 +447,15 @@ DWR.Sim = (function () {
     }
     if (critical) dmg *= C().critical.multiplier;
     dmg = effectMultiplier(e, "damageTakenMultiplier", dmg);
+    if (dmg > 0 && reflectsDamage(e)) {
+      const lockedTarget = e.attack?.lockedTarget;
+      const target = lockedTarget?.alive ? lockedTarget : tauntTarget(run, e) ?? enemyTarget(run, e);
+      if (target) {
+        const amount = hitHero(run, target, dmg, e, "swampReflect");
+        run.fx.push({ type: "swampReflect", caster: e, unit: target, amount });
+      }
+      return false;
+    }
     const armored = e.armor > 0;
     const dealt = Math.min(dmg, armored ? e.armor : e.hp);
     if (run.combatRoom && dealt > 0) {
@@ -441,7 +479,7 @@ DWR.Sim = (function () {
           e.shieldLowerT = e.def.guard.recovery;
           e.attack = null;
           run.fx.push({ type: "shieldBroken", unit: e });
-        } else grantStatus(run, e, "kragRage");
+        } else if (e.kind === "krag") grantStatus(run, e, "kragRage");
       }
       return false;
     }
@@ -455,6 +493,7 @@ DWR.Sim = (function () {
       if (e.def.escape) {
         e.attack = null;
         e.escape = { elapsed: 0 };
+        if (e.def.swamp) stopSwampFight(run, e);
         soundCue(run, "teleport", e.x);
       } else {
         if (e.rift) { e.attack = null; e.rift.motion = null; }
@@ -483,6 +522,29 @@ DWR.Sim = (function () {
       ranger.focus = Math.min(resources.focus.max, ranger.focus + earned);
     }
     if (priest.alive) priest.mana = Math.min(priest.manaMax, priest.mana + (run.stats.manaOnKill || 0));
+  }
+
+  function stopSwampFight(run, lord) {
+    const associated = unit => unit && (unit === lord || unit.summonedBy === lord.uid);
+    for (const enemy of run.enemies) {
+      if (enemy.alive && enemy.summonedBy === lord.uid) {
+        enemy.alive = false;
+        enemy.hp = 0;
+        enemy.despawned = true;
+        enemy.attack = null;
+        enemy.effects.clear();
+        run.fx.push({ type: "swampDespawn", unit: enemy, caster: lord });
+      }
+    }
+    for (const attack of run.attacks) {
+      if (associated(attack.caster)) attack.cancelled = true;
+    }
+    run.groundWaves = run.groundWaves.filter(wave => !associated(wave.caster));
+    for (const hero of Object.values(run.heroes)) {
+      for (const id of ["swampMark", "swampSleep", "stunned"]) {
+        if (associated(hero.effects.get(id)?.caster)) hero.effects.delete(id);
+      }
+    }
   }
 
   function tickEscape(run, enemy, dt) {
@@ -558,6 +620,7 @@ DWR.Sim = (function () {
   function tickStatuses(unit, dt) {
     let next;
     for (const [id, status] of unit.effects) {
+      if (id === "swampMark") continue;
       status.left -= dt;
       if (status.left <= 1e-9) {
         unit.effects.delete(id);
@@ -603,6 +666,28 @@ DWR.Sim = (function () {
     // Уже выпущенные снаряды долетают. Отмечаем отмену в том числе внутри resolveAttacks.
     for (const attack of run.attacks) {
       if (attack.caster === hero && attack.startX === null) attack.cancelled = true;
+    }
+  }
+
+  function swampHit(run, enemy, hero, damage) {
+    const { drain, lifeSteal, sleep } = enemy.def;
+    if (drain && hero.alive) {
+      const resource = { warrior: "rage", ranger: "focus", priest: "mana" }[hero.id];
+      const amount = Math.min(hero[resource], drain[resource]);
+      if (amount > 0) {
+        hero[resource] -= amount;
+        run.fx.push({ type: "swampDrain", caster: enemy, unit: hero, resource, amount });
+      }
+    }
+    if (lifeSteal && enemy.hp < enemy.maxHp && Math.random() < lifeSteal.chance) {
+      const amount = restoreHealth(run, enemy, damage * lifeSteal.fraction);
+      if (amount > 0) run.fx.push({ type: "swampLifeSteal", caster: enemy, unit: hero, amount });
+    }
+    if (sleep && enemy.sleepT <= 0 && hero.alive && !controlled(hero) && Math.random() < sleep.chance) {
+      interruptHero(run, hero, "swampSleep", undefined, enemy.kind);
+      hero.effects.get("swampSleep").caster = enemy;
+      enemy.sleepT = sleep.cooldown;
+      run.fx.push({ type: "status", unit: hero, id: "swampSleep" });
     }
   }
 
@@ -673,7 +758,8 @@ DWR.Sim = (function () {
     }
     if (attack.skillId) startSkillCooldown(run, attack.skillId);
     const cue = attack.kind === "riftFireball" || attack.kind === "cityFireball" ? "firebolt"
-      : attack.kind === "riftBoulder" ? "swing" : attack.kind;
+      : attack.kind === "riftBoulder" ? "swing"
+      : attack.kind === "swampMark" || attack.kind === "swampVolley" ? "necroticOrb" : attack.kind;
     if (attack.flight > 0 && attack.kind !== "slash") soundCue(run, cue, attack.startX);
   }
 
@@ -734,9 +820,10 @@ DWR.Sim = (function () {
         for (const enemy of neighbors) hitEnemy(run, enemy, splash, critical, attack.caster, skill);
       }
       if (attack.kind === "fire" || attack.kind === "cityFireball") run.fx.push({ type: "fireImpact", x: attack.x, y: attack.y });
-      if (attack.kind === "necroticOrb") run.fx.push({ type: "necroticImpact", x: attack.x, y: attack.y });
+      const necrotic = attack.kind === "necroticOrb" || attack.kind === "swampMark" || attack.kind === "swampVolley";
+      if (necrotic) run.fx.push({ type: "necroticImpact", kind: attack.kind, x: attack.x, y: attack.y });
       // Стрела остаётся в кадре попадания; шар сменяется взрывом.
-      attack.resolved = attack.flight > 0 && !["fire", "cityFireball", "necroticOrb"].includes(attack.kind);
+      attack.resolved = attack.flight > 0 && !necrotic && !["fire", "cityFireball"].includes(attack.kind);
       return attack.resolved;
     });
   }
@@ -848,13 +935,15 @@ DWR.Sim = (function () {
 
   function specialAttackKey(unit) {
     const attack = unit.attack;
+    if (attack?.swampMove) return attack.swampMove;
     if (attack?.riftMove) return C().riftMoves[attack.riftMove]?.cast ?? null;
     if (attack?.dragonMove === "breath") return "dragonBreath";
     if (attack?.dragonMove === "summon") return "dragonSummon";
-    return attack?.freezing ? "frost" : attack?.howling ? "howl" : attack?.heavy ? "smash"
+    return attack?.freezing ? "frost" : attack?.howling ? "howl"
+      : attack?.heavy ? (unit.def.smash?.field ? "swampSmash" : "smash")
       : attack?.buffing ? (unit.def.buff.id === "boneFury" ? "buff" : unit.def.buff.id)
       : attack?.tornado ? "cityTornado"
-      : attack?.guarding ? (unit.def.guard.armor ? "cityGuard" : "orcGuard")
+      : attack?.guarding ? (unit.def.guard.armor ? "cityGuard" : unit.def.guard.status ?? "orcGuard")
       : attack?.stunning ? "hammerStun" : null;
   }
 
@@ -868,8 +957,8 @@ DWR.Sim = (function () {
     if (enemy.attack && !enemy.attack.hit) {
       const special = specialAttackKey(enemy);
       const timer = {
-        frost: "freeze", howl: "howl", smash: "smash", orcWarCry: "buff", buff: "buff", bloodlust: "buff",
-        orcGuard: "guard", cityGuard: "guard", cityTornado: "tornado", hammerStun: "stunStrike"
+        frost: "freeze", howl: "howl", smash: "smash", swampSmash: "smash", orcWarCry: "buff", buff: "buff", bloodlust: "buff",
+        orcGuard: "guard", cityGuard: "guard", swampReflect: "guard", cityTornado: "tornado", hammerStun: "stunStrike"
       }[special];
       if (special && enemy.attack.riftMove) {
         cancelRiftCast(enemy);
@@ -877,7 +966,7 @@ DWR.Sim = (function () {
       } else if (timer) {
         enemy[timer + "T"] = enemy.def[timer].cooldown ?? enemy.def[timer].everySec;
         interrupted = true;
-      } else if (special === "dragonBreath" || special === "dragonSummon") interrupted = true;
+      } else if (special === "dragonBreath" || special === "dragonSummon" || enemy.attack.swampMove) interrupted = true;
       if (special || !enemy.boss) {
         enemy.attack = null;
         enemy.atkT = enemy.interval;
@@ -960,7 +1049,7 @@ DWR.Sim = (function () {
   function advanceGroundWaves(run, dt) {
     run.groundWaves = run.groundWaves.filter(wave => {
       const next = Math.min(wave.range, wave.distance + wave.speed * dt);
-      const start = wave.contactReach ? -wave.contactReach : wave.distance;
+      const start = wave.field ? 0 : wave.contactReach ? -wave.contactReach : wave.distance;
       for (const id of run.heroOrder) {
         const hero = run.heroes[id];
         const offset = (hero.x - wave.origin) * wave.direction;
@@ -968,9 +1057,13 @@ DWR.Sim = (function () {
         wave.hit.add(id);
         if (wave.damage > 0) {
           meleeImpact(run, wave.caster, hero, wave.kind);
-          hitHero(run, hero, wave.damage, wave.caster, wave.kind === "claw" ? "clawWave" : wave.kind);
+          const ability = wave.field ? "swampSmash" : wave.kind === "claw" ? "clawWave" : wave.kind;
+          hitHero(run, hero, wave.damage, wave.caster, ability);
         }
-        if (hero.alive && wave.stun) interruptHero(run, hero, "stunned", wave.stun);
+        if (hero.alive && wave.stun) {
+          interruptHero(run, hero, "stunned", wave.stun, wave.field ? wave.caster.kind : undefined);
+          if (wave.field) hero.effects.get("stunned").caster = wave.caster;
+        }
         if (hero.alive && wave.status) grantStatus(run, hero, wave.status, wave.caster.kind);
       }
       wave.distance = next;
@@ -1269,16 +1362,101 @@ DWR.Sim = (function () {
     if (attack.t + 1e-9 >= attack.windup + attack.recovery) enemy.attack = null;
   }
 
+  function tickSwampTimers(run, enemy, dt) {
+    enemy.swampMarkT -= dt;
+    enemy.swampVolleyT -= dt;
+    enemy.swampCastT -= dt;
+    if (!enemy.swampPhase && enemy.hp <= enemy.maxHp * enemy.def.swamp.phaseAt) {
+      enemy.swampPhase = true;
+      const { cooldown, phaseCooldown } = enemy.def.summon;
+      enemy.summonT = Math.max(0, enemy.summonT - Math.max(0, cooldown - phaseCooldown));
+      run.fx.push({ type: "swampPhase", unit: enemy });
+    }
+  }
+
+  function swampVolleyBonus(run, enemy) {
+    const { perSummon, maxBonus } = enemy.def.swamp.volley;
+    const living = run.enemies.filter(unit => unit.alive && unit.summonedBy === enemy.uid).length;
+    return Math.min(maxBonus, living * perSummon);
+  }
+
+  function tickSwampCast(run, enemy, target, dt) {
+    const { mark, volley, castGap } = enemy.def.swamp;
+    let attack = enemy.attack;
+    if (!attack) {
+      if (enemy.swampCastT > 0) return false;
+      const fireVolley = enemy.swampVolleyT <= 0;
+      const marked = !fireVolley && enemy.swampMarkT <= 0 ? chooseHero(run, hero => hero.id !== "warrior") : null;
+      if (!fireVolley && !marked) return false;
+      const spell = fireVolley ? volley : mark;
+      const aimed = marked || target;
+      attack = enemy.attack = { swampMove: fireVolley ? "swampVolley" : "swampMark",
+        windup: spell.windup, recovery: spell.recovery, t: 0, hit: false, lockedTarget: marked,
+        targetX: aimed.x, targetY: torsoY(aimed) };
+      enemy.facing = Math.sign(aimed.x - enemy.x) || enemy.facing;
+      if (fireVolley) {
+        attack.volleyTargets = run.heroOrder.map(id => run.heroes[id]).filter(hero => hero.alive);
+        attack.volleyBonus = swampVolleyBonus(run, enemy);
+        enemy.swampVolleyT = spell.cooldown;
+      } else enemy.swampMarkT = spell.cooldown;
+      soundCue(run, "castLight", enemy.x);
+      return true;
+    }
+    if (!attack.swampMove) return false;
+    const fireVolley = attack.swampMove === "swampVolley";
+    attack.t += dt;
+    if (!attack.hit) {
+      if (fireVolley) {
+        attack.volleyTargets = attack.volleyTargets.filter(hero => hero.alive);
+        attack.volleyBonus = swampVolleyBonus(run, enemy);
+      } else {
+        attack.targetX = attack.lockedTarget.x;
+        attack.targetY = torsoY(attack.lockedTarget);
+      }
+      if (attack.t + 1e-9 >= attack.windup) {
+        attack.hit = true;
+        enemy.atkT = enemy.interval;
+        if (fireVolley) {
+          const damage = volley.damage * enemy.multiplier * (1 + attack.volleyBonus);
+          for (const hero of attack.volleyTargets) queueAttack(run, enemy, hero, "swampVolley", damage, { flight: volley.flight, arc: 22 });
+          enemy.swampCastT = volley.flight + castGap;
+        } else if (attack.lockedTarget.alive) {
+          const hero = attack.lockedTarget;
+          grantStatus(run, hero, "swampMark", enemy.kind);
+          const status = hero.effects.get("swampMark");
+          status.caster = enemy;
+          enemy.swampCastT = status.duration + mark.flight + castGap;
+        }
+      }
+    }
+    if (attack.t + 1e-9 >= attack.windup + attack.recovery) enemy.attack = null;
+    return true;
+  }
+
+  function tickSwampMark(run, hero, dt) {
+    const mark = hero.effects.get("swampMark");
+    if (!mark) return;
+    mark.left -= dt;
+    if (mark.left > 1e-9 && hero.alive && mark.caster?.alive) return;
+    hero.effects.delete("swampMark");
+    const enemy = mark.caster;
+    if (!hero.alive || !enemy?.alive) return;
+    const spell = enemy.def.swamp.mark;
+    queueAttack(run, enemy, hero, "swampMark", spell.damage * enemy.multiplier, { flight: spell.flight, arc: 14 });
+  }
+
   function enemyAttack(run, e, target, dt, justStopped) {
     const attackDt = dt * effectMultiplier(e, "attackSpeedMultiplier");
     e.atkT -= attackDt;
     const { buff, howl, smash, freeze, guard, stunStrike, bleed, tornado } = e.def;
     if (buff) e.buffT -= dt;
+    if (smash?.field) e.smashT -= dt;
     if (howl) e.howlT -= dt;
     if (freeze) e.freezeT -= dt;
     if (guard) e.guardT -= dt;
     if (stunStrike) e.stunStrikeT -= dt;
     if (tornado) e.tornadoT -= dt;
+    if (e.def.sleep) e.sleepT -= dt;
     if (e.walking) {
       e.attack = null;
       return;
@@ -1290,7 +1468,7 @@ DWR.Sim = (function () {
     }
     const provoked = tauntTarget(run, e);
     if (!e.attack) {
-      const heavy = !!smash && e.smashT <= e.interval;
+      const heavy = !!smash && e.smashT <= (smash.field ? 0 : e.interval);
       const buffing = !!buff && e.buffT <= 0 && buffAllies(run, buff).length > 0;
       const howling = !!howl && e.howlT <= 0;
       const freezing = !!freeze && e.freezeT <= 0;
@@ -1304,7 +1482,7 @@ DWR.Sim = (function () {
       const recovery = move?.recovery ?? 0.33;
       if (e.atkT > windup) return;
       // Первый удар в ближнем бою получает полный замах после подхода.
-      if (justStopped) e.atkT = windup;
+      if (justStopped || (heavy && smash.field)) e.atkT = windup;
       let lockedTarget = null;
       if ((freezing || stunning) && !provoked) lockedTarget = chooseHero(run, () => true);
       else if (move?.aimRear && !provoked) {
@@ -1315,7 +1493,8 @@ DWR.Sim = (function () {
         tornado: castingTornado,
         beam: !!move?.beam, projectile: move?.projectile,
         impact: move?.impact, wave: move?.wave, party: move?.party,
-        groundX: heavy ? Math.max(0, e.x - e.h * smash.contactOffset) : null, hit: false, t: 0 };
+        groundX: heavy ? Math.min(C().canvas.w, Math.max(0,
+          e.x + (smash.field ? e.facing : -1) * e.h * smash.contactOffset)) : null, hit: false, t: 0 };
       if (castingTornado || move?.projectile === "cityFireball" || buffing && buff.id === "bloodlust") soundCue(run, "castFire", e.x);
       else if (freezing || (buffing && buff.id !== "orcWarCry")) soundCue(run, "castLight", e.x);
       else if (guarding && guard.armor) soundCue(run, "guard", e.x);
@@ -1376,13 +1555,18 @@ DWR.Sim = (function () {
     if (attack.heavy) {
       e.smashT = smash.everySec;
       const origin = attack.groundX;
-      run.groundWaves.push({ kind: "smash", caster: e, damage: attackDamage(e, e.dmg * smash.dmgMul),
-        origin, range: origin, speed: smash.speed, distance: 0, direction: -1, stun: smash.stun,
-        contactReach: smash.contactReach, hit: new Set() });
+      // Обе стороны волны одного удара используют общий набор уже задетых героев.
+      const hit = new Set();
+      const damage = attackDamage(e, e.dmg * smash.dmgMul);
+      for (const direction of smash.field ? [-1, 1] : [-1]) {
+        const range = direction < 0 ? origin : C().canvas.w - origin;
+        run.groundWaves.push({ kind: "smash", field: smash.field, caster: e, damage, origin, range,
+          speed: smash.speed, distance: 0, direction, stun: smash.stun, contactReach: smash.contactReach, hit });
+      }
       run.fx.push({ type: "groundSmash", x: origin });
       return;
     }
-    if (smash) e.smashT -= e.interval;
+    if (smash && !smash.field) e.smashT -= e.interval;
     const dmg = e.dmg;
     if (e.def.ranged && !attack.beam) {
       if (attack.projectile === "firebolt") {
@@ -1404,10 +1588,12 @@ DWR.Sim = (function () {
         : [aimed];
       const damage = attackDamage(e, dmg);
       const ability = e.kind === "orc-axe" ? "axe"
-        : e.kind === "krag" || e.kind === "drakonid-warrior" ? "hammer" : attack.impact ?? "melee";
+        : e.kind === "krag" || e.kind === "drakonid-warrior" ? "hammer"
+        : smash?.field ? "melee" : attack.impact ?? "melee";
       for (const hero of targets) {
         meleeImpact(run, e, hero, attack.impact || "enemy");
-        hitHero(run, hero, damage, e, ability);
+        const dealt = hitHero(run, hero, damage, e, ability);
+        if (dealt > 0 && (e.def.drain || e.def.lifeSteal || e.def.sleep)) swampHit(run, e, hero, dealt);
         if (hero.alive && bleed && Math.random() < bleed.chance) grantStatus(run, hero, bleed.status, e.kind);
         if (hero.alive && e.def.attack?.stunChance && Math.random() < e.def.attack.stunChance) {
           interruptHero(run, hero, "stunned", e.def.attack.stun, e.kind);
@@ -1447,6 +1633,7 @@ DWR.Sim = (function () {
       if (pose.t >= pose.duration) hero.attackPose = null;
     }
     if (run.over) return;
+    for (const id of run.heroOrder) tickSwampMark(run, run.heroes[id], dt);
     resolveAttacks(run, dt);
     if (run.over) return;
     advanceSpellProjectiles(run, dt);
@@ -1486,7 +1673,7 @@ DWR.Sim = (function () {
         if (run.autoSkills.has("righteousFury") && warrior.maxHp - warrior.hp >= skillAmount(run, "righteousFury")) {
           useInstant(run, "righteousFury");
         }
-        const tgt = warriorTarget(run, warrior);
+        const tgt = warriorAttackTarget(run, warrior);
         if (!controlled(warrior) && !warrior.walking && !warrior.attackPose && warrior.atkT <= 0 &&
             vulnerable(tgt) && !tgt.bypass && !warriorObstructed(run, tgt) && withinSwordRange(run, tgt)) {
           warrior.atkT = warrior.interval;
@@ -1535,7 +1722,9 @@ DWR.Sim = (function () {
       }
       if (e.def.furnace) tickFurnace(run, e, dt);
       if (e.appearT > 0) { e.appearT -= dt; continue; }
+      if (e.def.swamp) tickSwampTimers(run, e, dt);
       if ((e.def.summon || e.def.raise) && tickRitual(run, e, dt)) continue;
+      if (e.def.swamp && tickSwampCast(run, e, target, dt)) continue;
       const followDuringWindup = provoked && !e.def.ranged && !e.attack?.hit && !e.attack?.howling;
       if ((!e.attack || followDuringWindup) && advanceEnemyBypass(run, e, dt)) {
         enemyAttack(run, e, target, dt, false);
@@ -1605,7 +1794,8 @@ DWR.Sim = (function () {
     const left = s.type === "auto" ? Math.max(0, h.atkT) : (run.skillCooldowns.get(skillId) || 0);
     const cooldown = skillId === "heal" ? C().heroes.priest.healCD : s.cooldown;
     const duration = s.type === "auto" ? h.interval : Math.max(1, cooldown - (run.stats[skillId + "Haste"] || 0));
-    const frozen = h.effects.has("frozen"), stunned = h.effects.has("stunned"), impaled = h.effects.has("riftImpaled");
+    const frozen = h.effects.has("frozen"), impaled = h.effects.has("riftImpaled");
+    const stunned = h.effects.has("stunned") || h.effects.has("swampSleep");
     const casting = s.owner === "priest" && Boolean(h.attackPose) ||
       run.attacks.some(shot => shot.skillId === skillId && shot.startX === null && !shot.cancelled);
     const volley = skillId === "preciseShot" && rangerSpecialInFlight(run);
@@ -1721,19 +1911,21 @@ DWR.Sim = (function () {
   }
 
   const preparingBloodlust = enemy => enemy.def.buff?.id === "bloodlust" && enemy.attack?.buffing && !enemy.attack.hit;
+  const preparingReflection = enemy => enemy.def.guard?.status === "swampReflect" && enemy.attack?.guarding && !enemy.attack.hit;
 
   function canDispelEnemy(enemy) {
-    return targetable(enemy) && (preparingBloodlust(enemy) ||
+    return targetable(enemy) && (preparingBloodlust(enemy) || preparingReflection(enemy) ||
       [...enemy.effects.keys()].some(id => C().effects[id]?.dispelBuff));
   }
 
   function dispelEffects(run, target, enemy) {
     if (enemy ? !targetable(target) : !target?.alive) return;
     let removed = false;
-    if (enemy && preparingBloodlust(target)) {
+    if (enemy && (preparingBloodlust(target) || preparingReflection(target))) {
+      if (preparingBloodlust(target)) target.buffT = target.def.buff.cooldown;
+      else target.guardT = target.def.guard.cooldown;
       target.attack = null;
       target.atkT = target.interval;
-      target.buffT = target.def.buff.cooldown;
       run.fx.push({ type: "castInterrupted", unit: target });
       removed = true;
     }
@@ -1866,7 +2058,8 @@ DWR.Sim = (function () {
   function useMultishot(run, first) {
     const id = "multishot", s = C().skills[id], ranger = run.heroes.ranger;
     if (!spendSkill(run, id, ranger, s.res)) return false;
-    const others = run.enemies.filter(enemy => !raisedShield(first) && vulnerable(enemy) && enemy !== first)
+    const others = run.enemies.filter(enemy => !raisedShield(first) && vulnerable(enemy) &&
+      enemy !== first && !reflectsDamage(enemy))
       .sort((a, b) => Math.abs(a.x - ranger.x) - Math.abs(b.x - ranger.x));
     const targets = [first, ...others].slice(0, s.targets);
     ranger.facing = Math.sign(first.x - ranger.x) || ranger.facing;

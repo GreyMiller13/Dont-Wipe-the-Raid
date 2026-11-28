@@ -7,6 +7,7 @@ DWR.Screens = (function () {
 
   let resultsFilled = false;   // showResults уже заполнил экран итогов — redraw не трогает
   let selectedLocation = null;
+  let prologueImage = null;
 
   const S = DWR.State;
   const roles = { warrior: "Защита", priest: "Лечение", ranger: "Дальний бой" };
@@ -55,6 +56,10 @@ DWR.Screens = (function () {
     };
 
     const newButton = el.querySelector("#scr-btn-new");
+    if (hasPrologue) {
+      if (!started || S.data.prologuePending) preloadPrologue();
+      else newButton.addEventListener("click", preloadPrologue);
+    }
     if (started) {
       el.querySelector("#scr-btn-continue").addEventListener("click", continueGame);
       bindDialog(el.querySelector("#scr-btn-stats"), el.querySelector("#scr-raid-stats"));
@@ -69,20 +74,47 @@ DWR.Screens = (function () {
     bindSettings(el);
   }
 
-  function renderPrologue() {
-    const el = document.getElementById("screen-prologue");
+  function preloadPrologue() {
+    if (!prologueImage) {
+      const image = new Image(1600, 1075);
+      image.alt = "У доски заданий гильдии воин замечает объявление о награде за Лича. К нему подходят лучник и жрица. Трое отправляются мимо деревни к входу в Мрачное подземелье.";
+      image.fetchPriority = "low";
+      image.addEventListener("error", () => { prologueImage = null; }, { once: true });
+      image.src = "assets/backgrounds/guild-prologue.webp?v=6";
+      prologueImage = image;
+    }
+    return prologueImage;
+  }
+
+  function renderComic(id, title, image, buttonLabel, onContinue) {
+    const el = document.getElementById("screen-" + id);
     el.innerHTML = `
-      <main class="scr-prologue" aria-label="Вступление" tabindex="-1">
-        <img src="assets/backgrounds/guild-prologue.webp?v=5" width="2340" height="1572"
-          alt="У доски заданий гильдии воин замечает объявление о награде за Лича. К нему подходят лучник и жрица. Трое отправляются мимо деревни к входу в Мрачное подземелье.">
-        <button class="btn btn-gold" type="button">Начать приключение</button>
+      <main class="scr-prologue" aria-label="${title}" tabindex="-1">
+        <button class="btn btn-gold" type="button">${buttonLabel}</button>
       </main>`;
-    el.querySelector("button").addEventListener("click", () => {
+    const main = el.querySelector("main");
+    if (image) {
+      image.fetchPriority = "high";
+      main.prepend(image);
+    }
+    el.querySelector("button").addEventListener("click", onContinue, { once: true });
+    main.focus();
+  }
+
+  function renderPrologue() {
+    renderComic("prologue", "Вступление", preloadPrologue(), "Начать приключение", () => {
       S.data.prologuePending = false;
       S.save();
       returnToCamp();
     });
-    el.querySelector("main").focus();
+  }
+
+  function renderLichBook() {
+    const image = DWR.Assets.img["lich-book-comic"];
+    if (image) {
+      image.alt = "В развалинах церкви жрица поднимает книгу и открывает её. На левой странице руны, на правой — превращение мага в лича.";
+    }
+    renderComic("lich-book", "Книга лича", image, "Далее", () => DWR.showScreen("game"));
   }
 
   const releaseDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" });
@@ -374,16 +406,14 @@ DWR.Screens = (function () {
     const el = document.getElementById("screen-location");
     if (!el) return;
     const locations = DWR.CONFIG.locations;
-    const ids = Object.keys(locations);
-    const unlocked = ids.filter(S.locationUnlocked);
+    const unlocked = Object.keys(locations).filter(S.locationUnlocked);
     const playable = unlocked.filter(id => locations[id].rooms.length);
     const id = unlocked.includes(selectedLocation) ? selectedLocation
       : playable.find(id => !S.locationCleared(id)) ?? playable.at(-1);
     selectedLocation = id;
     const location = locations[id];
-    const index = ids.indexOf(id);
-    const previous = ids[index - 1], next = ids[index + 1];
-    const left = S.locationUnlocked(previous), right = S.locationUnlocked(next);
+    const index = unlocked.indexOf(id);
+    const left = index > 0, right = index + 1 < unlocked.length;
     const treasure = S.treasureAvailable(id);
     const room = DWR.CONFIG.rooms[location.rooms[0]];
     const isPreview = !!location.previewArt;
@@ -447,8 +477,8 @@ DWR.Screens = (function () {
     el.querySelector("#scr-btn-menu").addEventListener("click", () => DWR.showScreen("menu"));
     if (isPreview) bindDialogBackdrop(el.querySelector("#scr-demo-message"));
     function select(step) {
-      const target = ids[index + step];
-      if (!S.locationUnlocked(target)) return;
+      const target = unlocked[index + step];
+      if (!target) return;
       selectedLocation = target;
       renderLocation(step);
       const button = el.querySelector(step > 0 ? ".scr-carousel-next" : ".scr-carousel-prev");
@@ -478,6 +508,7 @@ DWR.Screens = (function () {
     necroticOrb: "Шар некротической энергии", necroticBeam: "Некротический луч",
     firebolt: "Огненный болт", bite: "Укус", claw: "Удар когтями", clawWave: "Волна от удара когтями",
     axe: "Удар топором", smash: "Удар по земле", hammer: "Удар молотом", stunStrike: "Оглушающий удар молотом",
+    swampMark: "Печать могилы", swampVolley: "Погребальный залп", swampReflect: "Отражённый урон", swampSmash: "Сокрушающий удар",
     riftBoulder: "Бросок валуна", riftFireball: "Огненный шар элементаля",
     dragonPaw: "Удар лапой", dragonBreath: "Огненное дыхание"
   };
@@ -647,6 +678,10 @@ DWR.Screens = (function () {
     redraw() {
       if (DWR.currentScreen() === "prologue") {
         renderPrologue();
+        return;
+      }
+      if (DWR.currentScreen() === "lich-book") {
+        renderLichBook();
         return;
       }
       if (DWR.currentScreen() === "news") {
