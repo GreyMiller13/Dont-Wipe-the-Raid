@@ -110,11 +110,18 @@ DWR.Screens = (function () {
   }
 
   function renderLichBook() {
-    const image = DWR.Assets.img["lich-book-comic"];
-    if (image) {
-      image.alt = "В развалинах церкви жрица поднимает книгу и открывает её. На левой странице руны, на правой — превращение мага в лича.";
-    }
+    const cached = DWR.Assets.img["lich-book-comic"];
+    const image = cached?.naturalWidth ? cached : new Image();
+    image.alt = "В развалинах церкви жрица поднимает книгу и открывает её. На левой странице руны, на правой — превращение мага в лича.";
     renderComic("lich-book", "Книга лича", image, "Далее", () => DWR.showScreen("game"));
+    if (image === cached) return;
+    image.addEventListener("error", () => {
+      const status = document.createElement("p");
+      status.className = "scr-comic-status";
+      status.textContent = "Не удалось загрузить комикс.";
+      image.replaceWith(status);
+    }, { once: true });
+    image.src = DWR.Assets.assetUrl("../backgrounds/lich-book-comic.webp");
   }
 
   const releaseDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: "UTC" });
@@ -395,6 +402,67 @@ DWR.Screens = (function () {
       </dialog>`;
   }
 
+  const lichDiaryPages = [
+    { image: "lich-diary-runes.webp", title: "Запись мага", alt: "Обе страницы дневника исписаны рунами." },
+    { image: "lich-ritual-runes.webp", title: "Ритуал становления личом",
+      alt: "Слева руны. Справа три рисунка, на которых маг с амулетом превращается в лича." }
+  ];
+
+  function lichDiaryDialog() {
+    return `
+      <dialog class="scr-dialog scr-lich-diary" id="scr-lich-diary" aria-labelledby="scr-lich-diary-title">
+        <form method="dialog">
+          <header class="scr-dialog-header">
+            <h2 class="scr-h2" id="scr-lich-diary-title">Дневник лича</h2>
+            <button class="btn scr-dialog-close" aria-label="Закрыть дневник" autofocus></button>
+          </header>
+          <img class="scr-lich-diary-page" width="1536" height="1024" alt="">
+          <footer class="scr-dialog-footer">
+            <button class="btn scr-lich-diary-prev" type="button" aria-label="Предыдущая страница"><span aria-hidden="true">←</span></button>
+            <span class="scr-lich-diary-caption" aria-live="polite"></span>
+            <button class="btn scr-lich-diary-next" type="button" aria-label="Следующая страница"><span aria-hidden="true">→</span></button>
+          </footer>
+        </form>
+      </dialog>`;
+  }
+
+  function bindLichDiary(el) {
+    const trigger = el.querySelector(".scr-lich-diary-trigger");
+    const dialog = el.querySelector("#scr-lich-diary");
+    const image = dialog.querySelector(".scr-lich-diary-page");
+    const caption = dialog.querySelector(".scr-lich-diary-caption");
+    const prev = dialog.querySelector(".scr-lich-diary-prev");
+    const next = dialog.querySelector(".scr-lich-diary-next");
+    let index = 0;
+
+    function showPage(pageIndex) {
+      index = pageIndex;
+      const active = document.activeElement;
+      const page = lichDiaryPages[index];
+      image.alt = page.alt;
+      image.src = "assets/backgrounds/" + page.image;
+      caption.textContent = page.title;
+      prev.disabled = index === 0;
+      next.disabled = index === lichDiaryPages.length - 1;
+      if (active === prev && prev.disabled) next.focus();
+      if (active === next && next.disabled) prev.focus();
+    }
+
+    trigger.addEventListener("click", () => {
+      showPage(0);
+      dialog.showModal();
+    });
+    prev.addEventListener("click", () => showPage(index - 1));
+    next.addEventListener("click", () => showPage(index + 1));
+    dialog.addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft" && !prev.disabled) prev.click();
+      else if (e.key === "ArrowRight" && !next.disabled) next.click();
+      else return;
+      e.preventDefault();
+    });
+    bindDialogBackdrop(dialog);
+  }
+
   function showDemoMessage(el) {
     const dialog = el.querySelector("#scr-demo-message");
     if (!dialog) return;
@@ -408,8 +476,9 @@ DWR.Screens = (function () {
     const locations = DWR.CONFIG.locations;
     const unlocked = Object.keys(locations).filter(S.locationUnlocked);
     const playable = unlocked.filter(id => locations[id].rooms.length);
+    const diaryUnlocked = S.locationCleared("swamp");
     const id = unlocked.includes(selectedLocation) ? selectedLocation
-      : playable.find(id => !S.locationCleared(id)) ?? playable.at(-1);
+      : playable.find(id => !S.locationCleared(id)) ?? (diaryUnlocked ? "demoPreview" : playable.at(-1));
     selectedLocation = id;
     const location = locations[id];
     const index = unlocked.indexOf(id);
@@ -417,6 +486,7 @@ DWR.Screens = (function () {
     const treasure = S.treasureAvailable(id);
     const room = DWR.CONFIG.rooms[location.rooms[0]];
     const isPreview = !!location.previewArt;
+    const hasDiary = id === "demoPreview" && diaryUnlocked;
     const art = location.previewArt ?? DWR.Assets.roomUrl(room);
     const cleared = S.locationCleared(id);
     const stats = S.stats(), panel = S.data.panel;
@@ -444,9 +514,12 @@ DWR.Screens = (function () {
           <section class="scr-carousel" aria-label="Выбор локации">
             <div class="scr-card-location${isPreview ? " scr-card-preview" : ""}">
               <img class="scr-carousel-art${direction ? " scr-art-enter" : ""}" src="${art}" alt="${isPreview ? "Герои на привале у костра" : ""}">
+              ${hasDiary ? `<div class="scr-lich-diary-hotspot">
+                <button class="scr-lich-diary-trigger" type="button" aria-haspopup="dialog" aria-controls="scr-lich-diary" aria-label="Открыть дневник лича"></button>
+              </div>` : ""}
               <div class="scr-carousel-info">
                 <h3>${location.name}</h3>
-                <p class="scr-location-meta${cleared ? " scr-location-cleared" : ""}">${cleared ? "Пройдена" : "Не пройдена"}</p>
+                ${hasDiary ? "" : `<p class="scr-location-meta${cleared ? " scr-location-cleared" : ""}">${cleared ? "Пройдена" : "Не пройдена"}</p>`}
                 ${isPreview ? "" : `<div class="scr-location-buttons">
                   <button class="btn btn-gold" id="scr-btn-fight">В бой</button>
                   ${treasure ? '<button class="btn" id="scr-btn-treasure">Сокровищница</button>' : ""}
@@ -472,10 +545,11 @@ DWR.Screens = (function () {
           </section>
         </div>
       </main>
-      ${isPreview ? demoDialog() : ""}`;
+      ${hasDiary ? lichDiaryDialog() : isPreview ? demoDialog() : ""}`;
 
     el.querySelector("#scr-btn-menu").addEventListener("click", () => DWR.showScreen("menu"));
-    if (isPreview) bindDialogBackdrop(el.querySelector("#scr-demo-message"));
+    if (hasDiary) bindLichDiary(el);
+    else if (isPreview) bindDialogBackdrop(el.querySelector("#scr-demo-message"));
     function select(step) {
       const target = unlocked[index + step];
       if (!target) return;

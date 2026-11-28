@@ -35,7 +35,7 @@ DWR.Run = (function () {
   const LOOT_ART = {
     coin: { size: 40, reach: 43, color: "#ffd07b" },
     potion: { size: 52, reach: 49, color: "#ff938a" },
-    "lich-book": { size: 94, height: 48, floorOffset: 12, reach: 53, color: "#ffd092" }
+    "lich-book": { size: 94, height: 66, floorOffset: 12, reach: 53, color: "#ffd092" }
   };
   const lootFloorY = art => FLOOR + 2 + (art.floorOffset ?? 0);
   const POTION_PICKUP_DELAY = 0.24;

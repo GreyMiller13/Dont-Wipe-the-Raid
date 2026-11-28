@@ -9,6 +9,7 @@ DWR.Assets = (function () {
   const versions = new URL(document.currentScript.src).searchParams;
   const version = versions.get("art"), heroVersion = versions.get("hero");
   const menuVersion = versions.get("menu"), cityVersion = versions.get("city"), knightVersion = versions.get("knight");
+  const bookVersion = versions.get("book");
   // Ключи боевых спрайтов совпадают с kind юнита.
   const SPRITES = ["warrior", "priest", "priest-release", "ranger",
                    "warrior-body", "warrior-upper", "warrior-fore", "warrior-blade",
@@ -22,6 +23,7 @@ DWR.Assets = (function () {
   const common = { pending: 0, done };
   const locationLoads = new Map();
   let started = false, ready = false;
+  let swampBookLoad;
 
   function loadOne(src, group = common) {
     const im = new Image();
@@ -36,6 +38,7 @@ DWR.Assets = (function () {
   function assetUrl(src) {
     const revision = /^\.\.\/backgrounds\/dragon-city-\d{2}\.webp$/.test(src) ? cityVersion ?? version
       : src === "swampKnight.webp" ? knightVersion ?? version
+      : src === "lich-book.webp" ? bookVersion ?? version
       : src.startsWith("menu-") ? menuVersion ?? version
       : /^(warrior|ranger|priest)(?:-|\.png$)/.test(src) ? heroVersion ?? version : version;
     return DIR + src + (revision ? "?v=" + encodeURIComponent(revision) : "");
@@ -52,6 +55,14 @@ DWR.Assets = (function () {
     }
   }
 
+  function preloadSwampBook() {
+    return swampBookLoad ??= new Promise(resolve => {
+      const group = { pending: 0, done: resolve };
+      img["lich-book"] = loadOne("lich-book.webp", group);
+      img["lich-book-comic"] = loadOne("../backgrounds/lich-book-comic.webp", group);
+    });
+  }
+
   function preloadLocation(id) {
     const config = DWR.CONFIG, location = config.locations[id];
     if (!location?.loadOnSelect) return null;
@@ -61,10 +72,6 @@ DWR.Assets = (function () {
         const rooms = [...location.rooms, location.treasure].map(index => config.rooms[index]).filter(Boolean);
         for (const art of artIds(rooms)) {
           if (!img["room" + art]) img["room" + art] = loadOne(roomFile(art), group);
-        }
-        if (id === "swamp" && !DWR.State.locationCleared(id)) {
-          img["lich-book"] = loadOne("lich-book.webp", group);
-          img["lich-book-comic"] = loadOne("../backgrounds/lich-book-comic.webp", group);
         }
         const kinds = new Set(rooms.flatMap(room => room.fusion ? [...room.enemies, room.fusion] : room.enemies));
         for (const kind of [...kinds]) {
@@ -89,7 +96,9 @@ DWR.Assets = (function () {
       });
       locationLoads.set(id, promise);
     }
-    return locationLoads.get(id);
+    const loaded = locationLoads.get(id);
+    // Прогресс мог сброситься после того, как локация уже попала в кэш.
+    return id === "swamp" && !DWR.State.locationCleared(id) ? Promise.all([loaded, preloadSwampBook()]) : loaded;
   }
 
   function preload() {
