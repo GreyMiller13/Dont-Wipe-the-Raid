@@ -7,10 +7,15 @@ DWR.Screens = (function () {
 
   let resultsFilled = false;   // showResults уже заполнил экран итогов — redraw не трогает
   let selectedLocation = null;
+  let welcomeImage = null;
   let prologueImage = null;
 
   const S = DWR.State;
   const roles = { warrior: "Защита", priest: "Лечение", ranger: "Дальний бой" };
+  const welcomeText = "Добро пожаловать, глава рейда! " +
+    "За годы в гильдии я принял немало отчётов. В одних последняя дверь вела к победе. В других она была просто одной дверью лишней. " +
+    "Твоя задача — вести отряд в бой и вовремя решать, когда пора отступить. Доверь героям применение навыков в авторежиме или командуй сам. " +
+    "Когда вернёшься, я выслушаю твой отчёт. Что в нём будет, зависит от тебя. Удачи в рейде!";
 
   const menuButton = (id, label, attrs = "") => `
     <button id="scr-btn-${id}" class="btn" ${attrs}>
@@ -24,6 +29,7 @@ DWR.Screens = (function () {
     if (!el) return;
     const started = S.data.started === true;
     const hasPrologue = Boolean(document.getElementById("screen-prologue"));
+    const hasWelcome = hasPrologue && Boolean(document.getElementById("screen-welcome"));
     el.innerHTML = `
       <main class="scr-cover">
         <div class="scr-cover-copy">
@@ -36,20 +42,25 @@ DWR.Screens = (function () {
             ${started ? menuButton("stats", "Статистика", 'aria-haspopup="dialog" aria-controls="scr-raid-stats"') : ""}
             ${menuButton("settings", "Настройки", 'aria-haspopup="dialog"')}
             ${menuButton("news", "Что нового", 'aria-controls="screen-news"')}
+            ${menuButton("exit", "Выйти", 'aria-haspopup="dialog" aria-controls="scr-confirm-exit"')}
           </div>
         </div>
       </main>
       ${settingsDialog()}
       ${skillHotkeysDialog()}
+      ${musicCreditsDialog()}
+      ${exitDialog()}
       ${started ? newGameDialog() + raidStatsDialog() : ""}`;
 
     const continueGame = () => {
       if (hasPrologue && S.data.prologuePending) DWR.showScreen("prologue");
+      else if (hasWelcome && S.data.welcomePending) DWR.showScreen("welcome");
       else returnToCamp();
     };
     const startNew = () => {
       S.reset();
       S.data.started = true;
+      S.data.welcomePending = hasWelcome;
       S.data.prologuePending = hasPrologue;
       S.save();
       continueGame();
@@ -58,7 +69,8 @@ DWR.Screens = (function () {
     const newButton = el.querySelector("#scr-btn-new");
     if (hasPrologue) {
       if (!started || S.data.prologuePending) preloadPrologue();
-      else newButton.addEventListener("click", preloadPrologue);
+      else if (hasWelcome && S.data.welcomePending) preloadWelcome();
+      if (started) newButton.addEventListener("click", preloadPrologue);
     }
     if (started) {
       el.querySelector("#scr-btn-continue").addEventListener("click", continueGame);
@@ -72,21 +84,41 @@ DWR.Screens = (function () {
     } else newButton.addEventListener("click", startNew);
     el.querySelector("#scr-btn-news").addEventListener("click", () => DWR.showScreen("news"));
     bindSettings(el);
+    bindExit(el);
+  }
+
+  function preloadWelcome() {
+    if (!welcomeImage) {
+      const image = new Image(1280, 720);
+      image.alt = welcomeText;
+      image.fetchPriority = "high";
+      image.addEventListener("error", () => {
+        welcomeImage = null;
+        if (!image.isConnected) return;
+        const message = document.createElement("p");
+        message.className = "scr-comic-status";
+        message.textContent = welcomeText;
+        image.replaceWith(message);
+      }, { once: true });
+      image.src = "assets/backgrounds/guild-master-welcome.webp?v=1";
+      welcomeImage = image;
+    }
+    return welcomeImage;
   }
 
   function preloadPrologue() {
     if (!prologueImage) {
       const image = new Image(1600, 1075);
-      image.alt = "У доски заданий гильдии воин замечает объявление о награде за Лича. К нему подходят лучник и жрица. Трое отправляются мимо деревни к входу в Мрачное подземелье.";
-      image.fetchPriority = "low";
+      image.alt = "У доски заданий перед гильдией воин замечает объявление о награде за Лича. К нему подходят лучник и жрица. Жрица первой входит в гильдию, за ней идут лучник и воин.";
+      image.fetchPriority = "high";
       image.addEventListener("error", () => { prologueImage = null; }, { once: true });
-      image.src = "assets/backgrounds/guild-prologue.webp?v=6";
+      image.src = "assets/backgrounds/guild-prologue.webp?v=7";
       prologueImage = image;
     }
     return prologueImage;
   }
 
-  function renderComic(id, title, image, buttonLabel, onContinue) {
+  function renderIllustratedScreen(id, title, image, buttonLabel, onContinue) {
     const el = document.getElementById("screen-" + id);
     el.innerHTML = `
       <main class="scr-prologue" aria-label="${title}" tabindex="-1">
@@ -101,19 +133,32 @@ DWR.Screens = (function () {
     main.focus();
   }
 
-  function renderPrologue() {
-    renderComic("prologue", "Вступление", preloadPrologue(), "Начать приключение", () => {
-      S.data.prologuePending = false;
+  function renderWelcome() {
+    renderIllustratedScreen("welcome", "Приветствие главы гильдии", preloadWelcome(), "Начать приключение", () => {
+      S.data.welcomePending = false;
       S.save();
       returnToCamp();
     });
+  }
+
+  function renderPrologue() {
+    const image = preloadPrologue();
+    const welcomeNext = S.data.welcomePending && document.getElementById("screen-welcome");
+    renderIllustratedScreen("prologue", "Вступление", image, welcomeNext ? "Далее" : "Начать приключение", () => {
+      S.data.prologuePending = false;
+      S.save();
+      if (welcomeNext) DWR.showScreen("welcome");
+      else returnToCamp();
+    });
+    // Приветствие подгружается сразу после комикса.
+    if (welcomeNext) image.decode().then(preloadWelcome, preloadWelcome);
   }
 
   function renderLichBook() {
     const cached = DWR.Assets.img["lich-book-comic"];
     const image = cached?.naturalWidth ? cached : new Image();
     image.alt = "В развалинах церкви жрица поднимает книгу и открывает её. На левой странице руны, на правой — превращение мага в лича.";
-    renderComic("lich-book", "Книга лича", image, "Далее", () => DWR.showScreen("game"));
+    renderIllustratedScreen("lich-book", "Книга лича", image, "Далее", () => DWR.showScreen("game"));
     if (image === cached) return;
     image.addEventListener("error", () => {
       const status = document.createElement("p");
@@ -233,6 +278,23 @@ DWR.Screens = (function () {
       </dialog>`;
   }
 
+  function exitDialog() {
+    return `
+      <dialog class="scr-dialog" id="scr-confirm-exit" aria-labelledby="scr-exit-title" aria-describedby="scr-exit-description">
+        <form method="dialog">
+          <header class="scr-dialog-header">
+            <h2 class="scr-h2" id="scr-exit-title">Выход из игры</h2>
+            <button class="btn scr-dialog-close" aria-label="Закрыть подтверждение выхода"></button>
+          </header>
+          <p class="scr-confirm-description" id="scr-exit-description" aria-live="polite">Закрыть вкладку с игрой?</p>
+          <footer class="scr-dialog-footer scr-confirm-actions">
+            <button id="scr-btn-exit-cancel" class="btn" autofocus>Отмена</button>
+            <button id="scr-btn-exit-confirm" class="btn btn-gold" type="button">Выйти</button>
+          </footer>
+        </form>
+      </dialog>`;
+  }
+
   function settingsDialog() {
     const slider = (id, label) => {
       const value = S.data.settings[id];
@@ -255,13 +317,12 @@ DWR.Screens = (function () {
             ${slider("music", "Музыка")}
             ${slider("sound", "Звуковые эффекты")}
           </fieldset>
-          <button class="btn scr-settings-hotkeys" id="scr-btn-skill-hotkeys" type="button"
-            aria-haspopup="dialog" aria-controls="scr-skill-hotkeys">Горячие клавиши</button>
-          <footer class="scr-dialog-footer scr-settings-footer">
-            <span>Сохраняется автоматически</span>
-            <a class="scr-settings-credit" href="assets/out/music/CREDITS.txt" target="_blank" rel="noopener">Авторы музыки</a>
-            <button class="btn btn-gold">Готово</button>
-          </footer>
+          <div class="scr-settings-actions">
+            <button class="btn" id="scr-btn-skill-hotkeys" type="button"
+              aria-haspopup="dialog" aria-controls="scr-skill-hotkeys">Горячие клавиши</button>
+            <button class="btn" id="scr-btn-music-credits" type="button"
+              aria-haspopup="dialog" aria-controls="scr-music-credits">Авторы музыки</button>
+          </div>
         </form>
       </dialog>`;
   }
@@ -286,8 +347,65 @@ DWR.Screens = (function () {
             <p class="scr-hotkey-status" role="status"></p>
             <button class="btn scr-hotkey-cancel" type="button" hidden>Отменить</button>
           </div>
-          <footer class="scr-dialog-footer">
+          <footer class="scr-dialog-footer scr-hotkeys-footer">
             <button class="btn scr-hotkey-reset" type="button">Сбросить</button>
+            <button class="btn btn-gold">Готово</button>
+          </footer>
+        </form>
+      </dialog>`;
+  }
+
+  // Атрибуция из assets/out/music/CREDITS.txt доступна и при запуске игры без сервера.
+  const musicCredits = [
+    { title: "Medieval: Exploration", author: "RandomMind",
+      url: "https://opengameart.org/content/medieval-exploration" },
+    { title: "Whispers in the Fog", author: "Ruhinre",
+      url: "https://opengameart.org/content/whispers-in-the-fog" },
+    { title: "Cathedral in the forest (ambient loop)", author: "congusbongus",
+      url: "https://opengameart.org/content/cathedral-in-the-forest-ambient-loop" },
+    { title: "Forest Whisper Theme", author: "Cleyton Kauffman",
+      url: "https://opengameart.org/content/forest-whisper-theme" },
+    { title: "Determined Pursuit", author: "Emma_MA",
+      url: "https://opengameart.org/node/70268" },
+    { title: "Evening of Chaos", author: "© 2013 Kevin MacLeod (incompetech.com)",
+      url: "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300041", license: "CC BY 4.0" }
+  ];
+  const musicLicenses = {
+    "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/"
+  };
+
+  function musicCreditsDialog() {
+    const tracks = musicCredits.map(({ title, author, url, license = "CC0 1.0" }) => `
+      <li class="scr-music-track">
+        <div>
+          <strong>${title}</strong>
+          <div class="scr-music-attribution">${author} ·
+            <a href="${musicLicenses[license]}" target="_blank" rel="noopener">${license}</a>
+          </div>
+        </div>
+        <button class="btn scr-copy-track" type="button" data-url="${url}"
+          aria-label="Скопировать ссылку на ${title}" title="Скопировать ссылку">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="8" y="8" width="12" height="12" rx="2"/>
+            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+          </svg>
+        </button>
+      </li>`).join("");
+    return `
+      <dialog class="scr-dialog scr-music-credits" id="scr-music-credits" aria-labelledby="scr-music-credits-title"
+        aria-describedby="scr-music-credits-description">
+        <form method="dialog">
+          <header class="scr-dialog-header">
+            <h2 class="scr-h2" id="scr-music-credits-title">Авторы музыки</h2>
+            <button class="btn scr-dialog-close" aria-label="Закрыть авторов музыки" autofocus></button>
+          </header>
+          <p class="scr-music-description" id="scr-music-credits-description">Треки из игры и ссылки на оригиналы.</p>
+          <ul class="scr-music-track-list">${tracks}</ul>
+          <input class="scr-music-copy-field" type="text" aria-label="Ссылка на оригинал трека" readonly hidden>
+          <footer class="scr-dialog-footer scr-music-credits-footer">
+            <p class="scr-music-copy-status" role="status"></p>
             <button class="btn btn-gold">Готово</button>
           </footer>
         </form>
@@ -297,6 +415,28 @@ DWR.Screens = (function () {
   function bindDialog(trigger, dialog) {
     trigger.addEventListener("click", () => dialog.showModal());
     bindDialogBackdrop(dialog);
+  }
+
+  function bindExit(menu) {
+    const dialog = menu.querySelector("#scr-confirm-exit");
+    const description = dialog.querySelector("#scr-exit-description");
+    const question = description.textContent;
+    const cancel = dialog.querySelector("#scr-btn-exit-cancel");
+    const confirm = dialog.querySelector("#scr-btn-exit-confirm");
+    bindDialog(menu.querySelector("#scr-btn-exit"), dialog);
+    confirm.addEventListener("click", () => {
+      window.close();
+      if (window.closed) return;
+      description.textContent = "Браузер не разрешил закрыть вкладку. Закройте её вручную.";
+      cancel.textContent = "Вернуться в игру";
+      cancel.focus();
+      confirm.hidden = true;
+    });
+    dialog.addEventListener("close", () => {
+      description.textContent = question;
+      cancel.textContent = "Отмена";
+      confirm.hidden = false;
+    });
   }
 
   function bindDialogBackdrop(dialog) {
@@ -311,6 +451,7 @@ DWR.Screens = (function () {
     const el = menu.querySelector("#scr-settings");
     bindDialog(menu.querySelector("#scr-btn-settings"), el);
     bindSkillHotkeys(el.querySelector("#scr-btn-skill-hotkeys"), menu.querySelector("#scr-skill-hotkeys"));
+    bindMusicCredits(el.querySelector("#scr-btn-music-credits"), menu.querySelector("#scr-music-credits"));
     for (const key of ["music", "sound"]) {
       const inp = el.querySelector("#scr-" + key);
       const output = el.querySelector("#scr-" + key + "-val");
@@ -326,6 +467,32 @@ DWR.Screens = (function () {
     }
   }
 
+  function bindMusicCredits(trigger, dialog) {
+    const status = dialog.querySelector(".scr-music-copy-status");
+    const field = dialog.querySelector(".scr-music-copy-field");
+    bindDialog(trigger, dialog);
+    for (const button of dialog.querySelectorAll(".scr-copy-track")) {
+      button.addEventListener("click", async () => {
+        const url = button.dataset.url;
+        try {
+          await navigator.clipboard.writeText(url);
+          field.hidden = true;
+          status.textContent = "Ссылка скопирована.";
+        } catch {
+          field.value = url;
+          field.hidden = false;
+          field.focus();
+          field.select();
+          status.textContent = "Скопируйте выделенную ссылку вручную.";
+        }
+      });
+    }
+    dialog.addEventListener("close", () => {
+      field.hidden = true;
+      status.textContent = "";
+    });
+  }
+
   function bindSkillHotkeys(trigger, dialog) {
     const buttons = Array.from(dialog.querySelectorAll(".scr-hotkey-key"));
     const status = dialog.querySelector(".scr-hotkey-status");
@@ -338,6 +505,7 @@ DWR.Screens = (function () {
       buttons.forEach((button, i) => {
         const waiting = i === activeSlot;
         button.textContent = waiting ? "…" : hotkeys[i].label;
+        button.title = waiting ? "Нажмите клавишу" : hotkeys[i].label;
         button.setAttribute("aria-label", `Слот ${i + 1}. ${waiting ? "Нажмите клавишу" : hotkeys[i].label}`);
         button.setAttribute("aria-pressed", String(waiting));
       });
@@ -402,11 +570,25 @@ DWR.Screens = (function () {
       </dialog>`;
   }
 
-  const lichDiaryPages = [
+  const lichDiaryRunes = [
     { image: "lich-diary-runes.webp", title: "Запись мага", alt: "Обе страницы дневника исписаны рунами." },
     { image: "lich-ritual-runes.webp", title: "Ритуал становления личом",
       alt: "Слева руны. Справа три рисунка, на которых маг с амулетом превращается в лича." }
   ];
+  const lichDiaryTranslation = [
+    { image: "lich-diary-translated.webp", title: "Запись мага",
+      alt: "Маг заключил свою душу в амулет. Если разбить амулет, Лича снова можно убить." },
+    { image: "lich-ritual-translated.webp", title: "Ритуал становления личом",
+      alt: "Маг замыкает круг рун, прижимает амулет к груди и заключает в нём душу. Три рисунка показывают его превращение в лича." }
+  ];
+  const lichBattlePlan = { image: "lich-diary-battle-plan.webp", title: "План боя",
+    alt: "На привале жрица показывает амулет в дневнике. Отряд намечает удар, когда Лич откроет портал, и собирается в путь." };
+  const lichDiaryScenes = new Map([
+    ["priestess", { image: "lich-diary-priestess-thoughts.webp", title: "Мысли жрицы",
+      alt: "Жрица читает ритуал у костра, представляет свою руку костяной и прикрывает дневник." }],
+    ["victory", lichBattlePlan],
+    ["fear", lichBattlePlan]
+  ]);
 
   function lichDiaryDialog() {
     return `
@@ -433,22 +615,29 @@ DWR.Screens = (function () {
     const caption = dialog.querySelector(".scr-lich-diary-caption");
     const prev = dialog.querySelector(".scr-lich-diary-prev");
     const next = dialog.querySelector(".scr-lich-diary-next");
+    let pages = lichDiaryRunes;
     let index = 0;
 
     function showPage(pageIndex) {
       index = pageIndex;
       const active = document.activeElement;
-      const page = lichDiaryPages[index];
+      const page = pages[index];
       image.alt = page.alt;
       image.src = "assets/backgrounds/" + page.image;
       caption.textContent = page.title;
       prev.disabled = index === 0;
-      next.disabled = index === lichDiaryPages.length - 1;
+      next.disabled = index === pages.length - 1;
       if (active === prev && prev.disabled) next.focus();
       if (active === next && next.disabled) prev.focus();
     }
 
     trigger.addEventListener("click", () => {
+      const { lichDiaryDeciphered, lichFinalRoute } = S.data;
+      pages = lichDiaryRunes;
+      if (lichDiaryDeciphered) {
+        const scene = lichDiaryScenes.get(lichFinalRoute);
+        pages = scene ? [...lichDiaryTranslation, scene] : lichDiaryTranslation;
+      }
       showPage(0);
       dialog.showModal();
     });
@@ -749,22 +938,19 @@ DWR.Screens = (function () {
 
   // ---------- Публичный API ----------
   return {
+    waitForIntro() {
+      return (prologueImage ?? welcomeImage)?.decode().catch(() => {});
+    },
     redraw() {
-      if (DWR.currentScreen() === "prologue") {
-        renderPrologue();
-        return;
+      switch (DWR.currentScreen()) {
+        case "menu": return renderMenu();
+        case "welcome": return renderWelcome();
+        case "prologue": return renderPrologue();
+        case "lich-book": return renderLichBook();
+        case "news": return renderNews();
+        case "location": return renderLocation();
+        case "results": if (!resultsFilled) renderResults(null);
       }
-      if (DWR.currentScreen() === "lich-book") {
-        renderLichBook();
-        return;
-      }
-      if (DWR.currentScreen() === "news") {
-        renderNews();
-        return;
-      }
-      renderMenu();
-      renderLocation();
-      if (!resultsFilled) renderResults(null);
     },
     showResults(result) {
       resultsFilled = true;

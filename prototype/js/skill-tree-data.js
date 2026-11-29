@@ -182,6 +182,9 @@ DWR.SKILL_TREES = {
     { id: "loadout", name: "Снаряжение", nodes: [
       upgradeNode("panelSlots", "Дополнительный слот", "+1 ячейка на панели навыков. Максимум — 10 ячеек", [120, 1.55], 5, upgradeStat("panelSlots", 1))
     ] },
+    { id: "pace", name: "Темп рейда", nodes: [
+      upgradeNode("battleSpeed", "Скорость боя", "Открывает скорости ×1,5, ×2 и ×2,5 по одной за ранг. Скорость выбирается в рейде после первой победы над боссом локации.", 60, 3, upgradeStat("battleSpeed", 0.5))
+    ] },
     { id: "runes", name: "Руны", nodes: [
       { ...upgradeNode("purchasedRunes", "Руны навыков", "+1 руна за каждую покупку. Всего можно купить 3 руны.", 1000, 3, upgradeStat("purchasedRunes", 1)),
         prices: [1000, 2500, 4000] }

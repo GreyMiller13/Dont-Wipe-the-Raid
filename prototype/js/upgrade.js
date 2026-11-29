@@ -43,7 +43,7 @@ DWR.Upgrade = (function () {
     preciseShotCost: "efficiency", preciseBoss: "skull", rFocusKill: "target", rFocusRegen: "cycle",
     hunterMarkDamage: "burst", hunterMarkDuration: "hourglass", hunterMarkHaste: "swift",
     raidCoins: "coin", bossCoins: "skull", chestCoins: "chest", roomCoins: "scroll", raidVictoryCoins: "trophy",
-    lootReach: "hand", autoCoins: "magnet", panelSlots: "slots", purchasedRunes: "rune",
+    lootReach: "hand", autoCoins: "magnet", panelSlots: "slots", battleSpeed: "hourglass", purchasedRunes: "rune",
     wCrit: "criticalBlade", pCrit: "glow", rCrit: "eye"
   };
   const ICON_PATHS = {

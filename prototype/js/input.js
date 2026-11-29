@@ -95,6 +95,10 @@ DWR.Input = (function () {
         return;
       }
       if (!isSingleKey(e)) return;
+      if (e.key === "ArrowLeft" && !e.repeat && DWR.Run.openRetreat(api.x, api.y)) {
+        e.preventDefault();
+        return;
+      }
       const code = skillKeyCode(e);
       if (!code) return;
       const slot = DWR.State.data.settings.skillHotkeys.findIndex(binding => binding.code === code);

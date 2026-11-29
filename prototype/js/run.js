@@ -7,14 +7,19 @@ DWR.Run = (function () {
   const CV = () => DWR.CONFIG.canvas;
   const FLOOR = 540;                 // линия пола в координатах боя
   const BOARD = { x: 286, y: 108, w: 960, h: 443, scale: 0.75 };
-  const ARROW_SIZE = 72;
-  const NEXT = { x: BOARD.x + BOARD.w - 24 - ARROW_SIZE, y: BOARD.y + (BOARD.h - ARROW_SIZE) / 2, w: ARROW_SIZE, h: ARROW_SIZE };
-  const NEXT_RESULT = { x: NEXT.x - 8, y: NEXT.y + NEXT.h - 9, w: NEXT.w + 16, h: 21 };
+  const ROOM_CONTROL_SIZE = 72;
+  const NEXT = { x: BOARD.x + BOARD.w - 24 - ROOM_CONTROL_SIZE, y: BOARD.y + (BOARD.h - ROOM_CONTROL_SIZE) / 2,
+    w: ROOM_CONTROL_SIZE, h: ROOM_CONTROL_SIZE };
+  const RETREAT = { ...NEXT, x: BOARD.x + 24 };
+  const NEXT_LABEL = { x: NEXT.x - 8, y: NEXT.y + NEXT.h - 9, w: NEXT.w + 16, h: 21 };
+  const RETREAT_LABEL = { ...NEXT_LABEL, x: RETREAT.x - 8 };
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const BURGER = { x: 1130, y: 37, w: 116, h: 42 };
-  const PAUSE = {
-    retreat: { x: 490, y: 329, w: 300, h: 50 },
-    close: { x: 490, y: 390, w: 300, h: 50 },
+  const HEADER_CONTROL_Y = BURGER.y + BURGER.h / 2;
+  const MAP_STEP = 30;
+  const firstMapX = roomCount => 1098 - (roomCount - 1) * MAP_STEP;
+  const PAUSE_CLOSE = { x: 490, y: 340, w: 300, h: 50 };
+  const RETREAT_CONFIRM = {
     yes: { x: 444, y: 368, w: 188, h: 50 },
     no: { x: 648, y: 368, w: 188, h: 50 }
   };
@@ -23,14 +28,19 @@ DWR.Run = (function () {
     priest: ["Мана", "mana", "#465b95"],
     ranger: ["Фокус", "focus", "#546638"]
   };
-  const PARTY_CARD = { x: 34, y: 144, w: 230, h: 107 };
-  const PARTY_GAP = 7;
+  const PARTY_CARD = { x: 34, y: BOARD.y, w: 230, h: 100 };
+  const PARTY_GAP = 5;
   const PRIEST_CARD_EXTRA = 12;
   const partyCard = i => ({
     ...PARTY_CARD,
     y: PARTY_CARD.y + i * (PARTY_CARD.h + PARTY_GAP) + (i > 1 ? PRIEST_CARD_EXTRA : 0),
     h: PARTY_CARD.h + (i === 1 ? PRIEST_CARD_EXTRA : 0)
   });
+  const LOOT_CARD = { ...partyCard(Object.keys(PARTY).length), h: 53 };
+  const SPEED_CARD_Y = LOOT_CARD.y + LOOT_CARD.h + PARTY_GAP;
+  const SPEED_BUTTONS = [1, 1.5, 2, 2.5].map((speed, index) => ({
+    speed, x: PARTY_CARD.x + 9 + index * 54, y: SPEED_CARD_Y + 23, w: 49, h: 28
+  }));
   const partyNumber = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
   const LOOT_ART = {
     coin: { size: 40, reach: 43, color: "#ffd07b" },
@@ -133,14 +143,17 @@ DWR.Run = (function () {
   function start(location = "dungeon", treasureOnly = false) {
     const sim = DWR.Sim.createRun();
     const tempPanel = DWR.State.data.panel.map(id => id === "potion" && sim.potionsLeft === 0 ? null : id);
+    const seq = roomSeq(location, treasureOnly);
+    const maxSpeed = !treasureOnly && DWR.State.locationCleared(location) ? 1 + sim.stats.battleSpeed : 1;
     R = {
       sim,
-      location, treasureOnly, seq: roomSeq(location, treasureOnly), roomIdx: 0,
+      location, treasureOnly, seq, roomIdx: 0,
+      battleSpeed: 1, maxSpeed,
       phase: "fadein", phaseT: 0,          // fadein | room | fadeout | wipeDelay
       items: [], floaters: [], auras: [], explosions: [], beams: [], meleeImpacts: [], deaths: new Map(), landingLoot: new Set(),
       runCoins: 0, runRunes: 0, baseEnemyLoot: 0, coinBonusCarry: 0, tempPanel,
       chestOpened: false, chestRect: { x: 532, y: FLOOR - 132, w: 170, h: 132 },
-      menu: null,                           // null | {confirm:false} — открытое бургер-меню (пауза)
+      menu: null,                           // null | pause | retreat
       aim: null,                            // press задан, пока ЛКМ удерживается на пути от слота или зелья
       hoverTarget: null, potionHover: null, time: 0, flash: new Map()
     };
@@ -207,7 +220,15 @@ DWR.Run = (function () {
   }
 
   function nextTargetAt(x, y) {
-    return inRect(x, y, NEXT) || (R.roomIdx === R.seq.length - 1 && inRect(x, y, NEXT_RESULT));
+    return inRect(x, y, NEXT) || inRect(x, y, NEXT_LABEL);
+  }
+
+  function canRetreat() {
+    return !curRoom().chest && !DWR.State.data.raidStats.active?.bossDefeated && canAdvance();
+  }
+
+  function retreatTargetAt(x, y) {
+    return inRect(x, y, RETREAT) || inRect(x, y, RETREAT_LABEL);
   }
 
   function worldPoint(x, y) {
@@ -516,8 +537,17 @@ DWR.Run = (function () {
     }
   }
 
+  function speedButtonAt(x, y) {
+    if (!R.treasureOnly) return SPEED_BUTTONS.find(button => inRect(x, y, button));
+  }
+
   function updateCursor(x, y) {
     const cv = document.getElementById("game-canvas");
+    if (R.phase === "room" && !R.menu &&
+        (speedButtonAt(x, y)?.speed <= R.maxSpeed || (retreatTargetAt(x, y) && canRetreat()))) {
+      cv.style.cursor = "pointer";
+      return;
+    }
     if (R.aim) {
       cv.style.cursor = `url("${DWR.Assets.assetUrl("cursor-target.png")}") 16 16, crosshair`;
       return;
@@ -587,9 +617,18 @@ DWR.Run = (function () {
     if (!R || R.phase !== "room") return;
     if (R.menu) { menuClick(x, y); return; }
     if (inRect(x, y, BURGER)) {
-      R.menu = { confirm: false };
+      R.menu = "pause";
       cancelAim(x, y);
       DWR.Audio.play("ui");
+      return;
+    }
+    if (retreatTargetAt(x, y) && openRetreat(x, y)) return;
+    const speed = speedButtonAt(x, y)?.speed;
+    if (speed !== undefined) {
+      if (speed <= R.maxSpeed && R.battleSpeed !== speed) {
+        R.battleSpeed = speed;
+        DWR.Audio.play("ui");
+      }
       return;
     }
     const i = DWR.Panel.slotAt(R, x, y);
@@ -751,13 +790,19 @@ DWR.Run = (function () {
       : status.volley ? "Лучник завершает выстрел" : status.casting ? "Жрица уже произносит заклинание"
       : status.left > 0 ? "Навык перезаряжается" : "Навык недоступен");
   }
+
+  function openRetreat(x, y) {
+    if (!R || R.menu || !canRetreat()) return false;
+    R.menu = "retreat";
+    cancelAim(x, y);
+    DWR.Audio.play("ui");
+    return true;
+  }
+
   function menuClick(x, y) {
-    if (R.menu.confirm) {
-      if (inRect(x, y, PAUSE.yes)) finalize(R.sim.over === "wipe" ? "wipe" : "retreat");
-      else if (inRect(x, y, PAUSE.no)) R.menu.confirm = false;
-    } else if (inRect(x, y, PAUSE.retreat)) {
-      R.menu.confirm = true;
-    } else if (inRect(x, y, PAUSE.close)) {
+    if (R.menu === "retreat" && inRect(x, y, RETREAT_CONFIRM.yes)) {
+      finalize("retreat");
+    } else if (inRect(x, y, R.menu === "retreat" ? RETREAT_CONFIRM.no : PAUSE_CLOSE)) {
       R.menu = null;
     }
   }
@@ -803,10 +848,14 @@ DWR.Run = (function () {
     ctx.strokeStyle = "#45404c"; ctx.lineWidth = 1; ctx.stroke();
     drawHeader(ctx);
     drawParty(ctx);
+    if (!R.treasureOnly) drawSpeed(ctx);
     drawButton(ctx, BURGER, "Пауза");
     DWR.Panel.draw(ctx, R);
     if (canAdvance()) {
-      if (!R.menu) drawNextArrow(ctx);
+      if (!R.menu) {
+        drawNextArrow(ctx);
+        if (canRetreat()) drawRetreatArrow(ctx);
+      }
     }
     else {
       const battle = DWR.Sim.inBattle(R.sim);
@@ -2163,14 +2212,27 @@ DWR.Run = (function () {
   }
 
   function drawNextArrow(ctx) {
-    const x = NEXT.x + NEXT.w / 2, y = NEXT.y + NEXT.h / 2;
-    const hover = nextTargetAt(DWR.Input.x, DWR.Input.y);
+    drawRoomArrow(ctx, NEXT, nextTargetAt(DWR.Input.x, DWR.Input.y));
+    drawArrowLabel(ctx, NEXT_LABEL, R.roomIdx === R.seq.length - 1 ? "К итогам" : "В бой");
+  }
+
+  function drawRetreatArrow(ctx) {
+    drawRoomArrow(ctx, RETREAT, retreatTargetAt(DWR.Input.x, DWR.Input.y), -1);
+    drawArrowLabel(ctx, RETREAT_LABEL, "Отступить");
+  }
+
+  function drawArrowLabel(ctx, { x, y, w, h }, label) {
+    box(ctx, x, y, w, h, "#19151dea", "#a27d4d", 5);
+    text(ctx, label, x + w / 2, y + 15, "600 12px", "#ffe4ab", "center");
+  }
+
+  function drawRoomArrow(ctx, { x, y, w, h }, hover, direction = 1) {
     const pulse = reducedMotion.matches ? 0 : (1 - Math.cos(R.time * 2 * Math.PI / 1.6)) / 2;
     const scale = 1 + pulse * 0.12 + (hover ? 0.05 : 0);
 
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(scale * direction, scale);
     ctx.beginPath();
     ctx.moveTo(-25, -8);
     ctx.lineTo(-1, -8);
@@ -2193,21 +2255,15 @@ DWR.Run = (function () {
     ctx.strokeStyle = hover ? "#ffe4ab" : "#eec179";
     ctx.stroke();
     ctx.restore();
-
-    if (R.roomIdx === R.seq.length - 1) {
-      const { x: left, y: top, w, h } = NEXT_RESULT;
-      box(ctx, left, top, w, h, "#19151dea", "#a27d4d", 5);
-      text(ctx, "К итогам", x, top + 15, "600 12px", "#ffe4ab", "center");
-    }
   }
 
   function drawHeader(ctx) {
     text(ctx, "DON’T WIPE THE RAID", 34, 37, "600 12px", "#ffd092");
     ctx.fillStyle = "#f5eee5"; ctx.font = "34px Georgia"; ctx.textAlign = "left";
     ctx.fillText(DWR.CONFIG.locations[R.location].name, 34, 76);
-    const x0 = 1098 - (R.seq.length - 1) * 30;
+    const x0 = firstMapX(R.seq.length), y = HEADER_CONTROL_Y;
     for (const [i, roomId] of R.seq.entries()) {
-      const x = x0 + i * 30, y = BURGER.y + BURGER.h / 2;
+      const x = x0 + i * MAP_STEP;
       const active = i === R.roomIdx, passed = i < R.roomIdx;
       const step = DWR.CONFIG.rooms[roomId];
       if (i > 0) {
@@ -2267,9 +2323,6 @@ DWR.Run = (function () {
   }
 
   function drawParty(ctx) {
-    text(ctx, "Отряд", 34, 130, "600 18px", "#f5eee5");
-    const alive = R.sim.heroOrder.filter(id => R.sim.heroes[id].alive).length;
-    text(ctx, alive + " / " + R.sim.heroOrder.length, 262, 130, "13px", "#b0aaba", "right");
     for (const [i, id] of R.sim.heroOrder.entries()) {
       const h = R.sim.heroes[id];
       const r = partyCard(i), right = r.x + r.w - 9;
@@ -2298,34 +2351,58 @@ DWR.Run = (function () {
         h.alive ? color : "#353440", Math.floor);
 
       const damageLabel = "Урон авто";
-      text(ctx, damageLabel, left, r.y + 76, "12px", "#b0aaba");
+      text(ctx, damageLabel, left, r.y + 73, "12px", "#b0aaba");
       text(ctx, id === "priest" ? "—" : partyNumber.format(h.dmg),
-        left + ctx.measureText(damageLabel).width + 6, r.y + 76, "600 12px", "#f5eee5");
-      text(ctx, `Крит ${partyNumber.format(h.critChance * 100)}%`, right, r.y + 76, "12px", "#ffd092", "right");
-      drawPartyAuto(ctx, h, left, r.y + 88, right);
+        left + ctx.measureText(damageLabel).width + 6, r.y + 73, "600 12px", "#f5eee5");
+      text(ctx, `Крит ${partyNumber.format(h.critChance * 100)}%`, right, r.y + 73, "12px", "#ffd092", "right");
+      drawPartyAuto(ctx, h, left, r.y + 85, right);
     }
-    const lootY = partyCard(R.sim.heroOrder.length).y;
-    const { x, w } = PARTY_CARD;
-    box(ctx, x, lootY, w, BOARD.y + BOARD.h - lootY, "#191a23", "#353542");
+    const { x, y: lootY, w, h } = LOOT_CARD;
+    box(ctx, x, lootY, w, h, "#191a23", "#353542");
     text(ctx, "Добыча за рейд", x + 9, lootY + 16, "600 13px", "#f5eee5");
     text(ctx, R.runCoins + " монет", x + 9, lootY + 33, "600 14px", "#ffd092");
     text(ctx, "Руны " + R.runRunes, x + w - 9, lootY + 33, "600 13px", "#ddd3ff", "right");
     text(ctx, "Наведите курсор, чтобы подобрать", x + 9, lootY + 48, "11px", "#b0aaba");
   }
 
+  function drawSpeed(ctx) {
+    const y = SPEED_CARD_Y, { x, w } = PARTY_CARD;
+    box(ctx, x, y, w, BOARD.y + BOARD.h - y, "#191a23", "#353542");
+    text(ctx, "Скорость боя", x + 9, y + 17, "600 13px", "#f5eee5");
+    for (const button of SPEED_BUTTONS) {
+      const label = "×" + partyNumber.format(button.speed);
+      if (button.speed <= R.maxSpeed) drawButton(ctx, button, label, button.speed === R.battleSpeed);
+      else drawLockedSpeed(ctx, button, label);
+    }
+  }
+
+  function drawLockedSpeed(ctx, { x, y, w, h }, label) {
+    const color = "#8e8898";
+    box(ctx, x, y, w, h, "#171821", "#2d2c37");
+    text(ctx, label, x + 6, y + 19, "600 12px", color);
+    const lockX = x + w - 12;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(lockX, y + 12, 2.5, Math.PI, 0);
+    ctx.stroke();
+    roundRect(ctx, lockX - 4, y + 12, 8, 7, 1.5);
+    ctx.stroke();
+  }
+
   function drawMenu(ctx) {
     if (!R.menu) return;
+    const retreat = R.menu === "retreat";
     ctx.fillStyle = "#090910bb"; ctx.fillRect(0, 0, CV().w, CV().h);
-    box(ctx, 410, 208, 460, 288, "#191a23", "#45404c", 14);
+    box(ctx, 410, retreat ? 241 : 278, 460, retreat ? 206 : 140, "#191a23", "#45404c", 14);
     ctx.fillStyle = "#f5eee5"; ctx.font = "35px Georgia"; ctx.textAlign = "center";
-    ctx.fillText(R.menu.confirm ? "Отступить?" : "Пауза", 640, 276);
-    text(ctx, "Подобранная добыча сохранится", 640, 304, "15px", "#b0aaba", "center");
-    if (R.menu.confirm) {
-      drawButton(ctx, PAUSE.yes, "Отступить", true);
-      drawButton(ctx, PAUSE.no, "Отмена");
+    ctx.fillText(retreat ? "Отступить?" : "Пауза", 640, retreat ? 299 : 324);
+    if (retreat) {
+      text(ctx, "Подобранная добыча сохранится", 640, 327, "15px", "#b0aaba", "center");
+      drawButton(ctx, RETREAT_CONFIRM.yes, "Отступить", true);
+      drawButton(ctx, RETREAT_CONFIRM.no, "Отмена");
     } else {
-      drawButton(ctx, PAUSE.retreat, "Отступить");
-      drawButton(ctx, PAUSE.close, "Продолжить бой", true);
+      drawButton(ctx, PAUSE_CLOSE, "Продолжить", true);
     }
   }
 
@@ -2352,20 +2429,27 @@ DWR.Run = (function () {
   }
 
   // --- Кадр (вызывает main.js) ---
+  function battlePlaybackSpeed() {
+    return R.battleSpeed > 1 && R.phase === "room" && !R.menu && !R.sim.over &&
+      (DWR.Sim.inBattle(R.sim) || hasEscapingBoss()) ? R.battleSpeed : 1;
+  }
+
   function frame(dt, elapsed = dt) {
     if (!R) return;
     if (R.phase !== "wipeDelay" && !R.sim.over && !R.menu && !document.hidden) DWR.State.advanceRaidTime(elapsed);
     if (!DWR.Run._frameCtx)
       DWR.Run._frameCtx = document.getElementById("game-canvas").getContext("2d");
     const ctx = DWR.Run._frameCtx;
-    update(dt);
+    // Ускоряем бой короткими шагами, сохраняя точность движения снарядов и таймеров.
+    const steps = Math.ceil(battlePlaybackSpeed());
+    for (let step = 0; step < steps && R; step++) update(dt * battlePlaybackSpeed() / steps);
     if (R) draw(ctx);
   }
 
   return {
     start, frame,
     get state() { return R; },
-    onMouseMove, onDown, onUp, onClick, onContextMenu, onSkillKey, cancelAim, dropTargetAt,
+    onMouseMove, onDown, onUp, onClick, onContextMenu, onSkillKey, openRetreat, cancelAim, dropTargetAt,
     _frameCtx: null
   };
 })();

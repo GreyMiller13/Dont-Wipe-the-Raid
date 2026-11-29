@@ -40,7 +40,8 @@ DWR.State = (function () {
   function fresh() {
     return {
       started: false,          // true после «Новой игры»
-      prologuePending: false,  // true, пока игрок не закрыл вступление новой игры
+      welcomePending: false,   // true, пока игрок не закрыл приветствие главы гильдии
+      prologuePending: false,  // true, пока игрок не закрыл комикс вступления
       coins: 0,
       runes: DWR.CONFIG.startingRunes,
       upgrades: {},            // { nodeId: куплено раз }
@@ -55,6 +56,8 @@ DWR.State = (function () {
       riftDone: false,
       dragonCityDone: false,
       swampDone: false,
+      lichDiaryDeciphered: false, // открывается после победы в локации древней магии
+      lichFinalRoute: null,       // priestess, victory или fear после выбора ветки финала
       bestiary: {},            // { id локации: виды встреченных противников }
       treasuresOpened: {},     // { id локации: открыт ли сундук за первое убийство }
       raidStats: { seconds: 0, coins: 0, runes: 0, starts: 0, win: 0, retreat: 0, wipe: 0,
