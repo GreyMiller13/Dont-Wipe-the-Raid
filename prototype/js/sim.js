@@ -9,14 +9,20 @@ DWR.Sim = (function () {
   let uidSeq = 1;
   const HERO_H = 210; // рост героев на канвасе; соотношения по договорённости: гоблины 0.79, король ×1.8
   const SWORD_RANGE = 140;
-  const ARROW_RELEASE = 4 / 6;
   const AUTO_MOTION = { warrior: 0.58, ranger: 0.60, priest: 0.94 };
   const SKILL_SWING = { multishot: 0.63, preciseShot: 0.75, powerStrike: 0.72 };
-  const controlled = unit => unit.effects.has("stunned") || unit.effects.has("frozen") ||
-    unit.effects.has("riftImpaled") || unit.effects.has("swampSleep");
+  function stunned(unit) {
+    const vines = unit.effects.get("dryadVines");
+    return unit.effects.has("stunned") || unit.effects.has("swampSleep") ||
+      Boolean(vines && vines.left > vines.duration - C().effects.dryadVines.stun);
+  }
+  const controlled = unit => stunned(unit) || unit.effects.has("frozen") || unit.effects.has("riftImpaled");
   const arrowShots = new Set(["arrow", "enemyArrow", "multi", "precise"]);
-  const bossSpecialAttacks = new Set(["smash", "stunStrike", "dragonPaw", "dragonBreath", "swampMark", "swampVolley"]);
-  const areaAttacks = new Set(["smash", "claw", "clawWave", "riftFireball", "dragonBreath", "swampVolley", "swampSmash"]);
+  const bossSpecialAttacks = new Set(["smash", "stunStrike", "dragonPaw", "dragonBreath", "swampMark", "swampVolley",
+    "silverSentinelBeam", "silverSentinelDischarge"]);
+  const areaAttacks = new Set(["smash", "claw", "clawWave", "riftFireball", "dragonBreath", "swampVolley", "swampSmash",
+    "dryadSpore", "dryadVines", "sentinelDischarge", "sentinelBreath", "sealDeathBurst",
+    "silverSentinelBeam", "silverSentinelDischarge"]);
   const attackSkills = { fire: "fireball", slash: "powerStrike", multi: "multishot", precise: "preciseShot" };
   const targetedRiftMoves = new Set(["melee", "boulder", "fireball", "spike"]);
   const canRaise = kind => kind === "skeletonW" || kind === "skeletonA";
@@ -63,7 +69,7 @@ DWR.Sim = (function () {
     };
   }
 
-  function inBattle(run) { return Boolean(run.fusion) || run.enemies.some(e => e.alive); }
+  function inBattle(run) { return Boolean(run.fusion) || run.enemies.some(e => e.alive || e.deathBurst); }
   const targetable = enemy => enemy?.alive && !enemy.rift?.hidden &&
     (enemy.arrivalX === undefined || (enemy.x >= 0 && enemy.x <= C().canvas.w));
   const vulnerable = enemy => targetable(enemy) && !enemy.effects.has("riftStone");
@@ -207,9 +213,11 @@ DWR.Sim = (function () {
     return tankBlocks ? warrior : rear;
   }
 
+  const canTaunt = enemy => enemy.alive && !enemy.escape && !enemy.silverSentinel;
+
   function tauntTarget(run, enemy) {
     const warrior = run.heroes.warrior;
-    return enemy.taunted && warrior.alive ? warrior : null;
+    return enemy.taunted && !enemy.silverSentinel && warrior.alive ? warrior : null;
   }
 
   // --- Заспавнить комнату (roomIndex — индекс в CONFIG.rooms) ---
@@ -261,7 +269,8 @@ DWR.Sim = (function () {
       h: Math.round(HERO_H * def.sizeMul * goblinScale),
       hp, maxHp: hp, dmg: def.dmg * multiplier, interval: def.interval,
       armor: def.armor ?? 0, maxArmor: def.armor ?? Math.round((def.guard?.armor ?? 0) * multiplier),
-      alive: true, atkT: 1.2 + index * 0.3, walking: !def.ranged && !def.dragon, walkDistance: 0, attack: null,
+      alive: true, atkT: 1.2 + index * 0.3, walking: !def.ranged && !def.dragon && !def.silverSentinel,
+      walkDistance: 0, attack: null,
       effects: new Map(), buffT: def.buff?.initial ?? 0,
       guardT: def.guard?.initial ?? 0, stunStrikeT: def.stunStrike?.initial ?? 0,
       tornadoT: def.tornado?.initial ?? 0, shieldLowerT: 0,
@@ -273,7 +282,14 @@ DWR.Sim = (function () {
     };
     if (def.swamp) Object.assign(enemy, { summonWave: 0, swampPhase: false, swampCastT: 0,
       swampMarkT: def.swamp.mark.initial, swampVolleyT: def.swamp.volley.initial });
+    const ancientSpell = def.vines ?? def.breath ?? def.support;
+    if (ancientSpell) enemy.ancientT = ancientSpell.initial + (ancientSpell.stagger ?? 0) * index;
+    if (def.support) enemy.sealHealT = 0;
     if (def.sleep) enemy.sleepT = 0;
+    if (def.silverSentinel) enemy.silverSentinel = {
+      phase: "armored", dashT: def.silverSentinel.dash.initial, beamT: def.silverSentinel.beam.initial,
+      repairDamageLeft: 0, targetIndex: -1, dashSide: 1
+    };
     if (def.rift) enemy.rift = {
       cooldowns: Object.fromEntries(def.rift.moves.map(move => [move, C().riftMoves[move].initial])),
       motion: null, hidden: false, nextFire: false
@@ -457,6 +473,11 @@ DWR.Sim = (function () {
       return false;
     }
     const armored = e.armor > 0;
+    const sentinel = e.silverSentinel;
+    if (sentinel && !armored) {
+      if (sentinel.phase !== "repair" || sentinel.repairDamageLeft <= 1e-9) return false;
+      dmg = Math.min(dmg, sentinel.repairDamageLeft);
+    }
     const dealt = Math.min(dmg, armored ? e.armor : e.hp);
     if (run.combatRoom && dealt > 0) {
       const abilities = run.combatRoom.heroes[caster.id].damage;
@@ -480,13 +501,16 @@ DWR.Sim = (function () {
           e.attack = null;
           run.fx.push({ type: "shieldBroken", unit: e });
         } else if (e.kind === "krag") grantStatus(run, e, "kragRage");
+        if (sentinel) startSilverSentinelDischarge(run, e);
+        else if (e.def.discharge && !e.discharged) startSentinelDischarge(run, e);
       }
       return false;
     }
-    e.hp -= dmg;
-    run.fx.push({ type: "hurt", unit: e, amount: Math.round(dmg), critical });
+    if (sentinel) sentinel.repairDamageLeft -= dealt;
+    e.hp -= sentinel ? dealt : dmg;
+    run.fx.push({ type: "hurt", unit: e, amount: Math.round(sentinel ? dealt : dmg), critical });
     if (dmg > 0 && melee && caster.alive && e.effects.has("riftCloak")) stackRiftCloak(run, caster, e);
-    if (e.hp <= 0) {
+    if (e.hp <= (sentinel ? 1e-9 : 0)) {
       e.hp = 0; e.alive = false;
       e.furnaceCast = null;
       cancelRitual(e);
@@ -497,7 +521,13 @@ DWR.Sim = (function () {
         soundCue(run, "teleport", e.x);
       } else {
         if (e.rift) { e.attack = null; e.rift.motion = null; }
-        if (e.def.dragon) e.attack = null;
+        if (e.def.dragon || sentinel) e.attack = null;
+        if (e.def.deathBurst) {
+          e.attack = null;
+          e.walking = false;
+          e.deathBurst = { x: e.x, elapsed: 0 };
+          soundCue(run, "castLight", e.x);
+        }
         run.events.push({ type: "kill", unit: e, boss: e.boss && !e.def.fusionPart });
         grantDefeatResources(run);
       }
@@ -576,7 +606,7 @@ DWR.Sim = (function () {
 
   // Координаты корпусов для визуальных линий (y — смещение от пола).
   const bypassFloorOffset = unit => unit.bypass ? -unit.bypass.depth : 0;
-  const airLift = unit => (unit.def?.city?.lift ?? 0) + (unit.liftOffset ?? 0);
+  const airLift = unit => (unit.def?.city?.lift ?? unit.def?.lift ?? 0) + (unit.liftOffset ?? 0);
   const torsoY = unit => bypassFloorOffset(unit) - airLift(unit) - unit.h * 0.55 - spikeElevation(unit).lift;
 
   function cityReleasePoint(enemy, x = enemy.x, facing = enemy.facing) {
@@ -753,13 +783,16 @@ DWR.Sim = (function () {
       }
     }
     attack.startX = attack.caster.x;
-    if (attack.kind === "cityFireball") {
-      attack.origin = cityReleasePoint(attack.caster);
+    if (attack.kind === "cityFireball") attack.origin = cityReleasePoint(attack.caster);
+    if (attack.kind === "dryadSpore") {
+      attack.x = attack.target.x;
+      attack.y = 0;
     }
     if (attack.skillId) startSkillCooldown(run, attack.skillId);
     const cue = attack.kind === "riftFireball" || attack.kind === "cityFireball" ? "firebolt"
       : attack.kind === "riftBoulder" ? "swing"
-      : attack.kind === "swampMark" || attack.kind === "swampVolley" ? "necroticOrb" : attack.kind;
+      : attack.kind === "swampMark" || attack.kind === "swampVolley" || attack.kind === "sealBeam" ? "necroticOrb"
+      : attack.kind === "dryadSpore" ? "swing" : attack.kind;
     if (attack.flight > 0 && attack.kind !== "slash") soundCue(run, cue, attack.startX);
   }
 
@@ -775,8 +808,10 @@ DWR.Sim = (function () {
         const gap = attack.target.x - attack.startX;
         attack.target = activeShield(run, attack.startX, Math.sign(gap), Math.abs(gap)) ?? attack.target;
       }
-      attack.x = attack.target.x + attack.offsetX;
-      attack.y = torsoY(attack.target) + attack.offsetY;
+      if (attack.kind !== "dryadSpore") {
+        attack.x = attack.target.x + attack.offsetX;
+        attack.y = torsoY(attack.target) + attack.offsetY;
+      }
       if (attack.t < attack.windup + attack.flight) return true;
       if (targetable(attack.target) && arrowShots.has(attack.kind)) soundCue(run, "arrowHit", attack.target.x);
       if (attack.target.alive && attack.kind === "firebolt") soundCue(run, "fireImpact", attack.target.x);
@@ -791,6 +826,10 @@ DWR.Sim = (function () {
       }
       if (attack.kind === "riftBoulder" || attack.kind === "riftFireball") {
         resolveRiftProjectile(run, attack);
+        return false;
+      }
+      if (attack.kind === "dryadSpore") {
+        resolveDryadSpore(run, attack);
         return false;
       }
       if (attack.target.id) {
@@ -820,7 +859,8 @@ DWR.Sim = (function () {
         for (const enemy of neighbors) hitEnemy(run, enemy, splash, critical, attack.caster, skill);
       }
       if (attack.kind === "fire" || attack.kind === "cityFireball") run.fx.push({ type: "fireImpact", x: attack.x, y: attack.y });
-      const necrotic = attack.kind === "necroticOrb" || attack.kind === "swampMark" || attack.kind === "swampVolley";
+      const necrotic = attack.kind === "necroticOrb" || attack.kind === "swampMark" ||
+        attack.kind === "swampVolley" || attack.kind === "sealBeam";
       if (necrotic) run.fx.push({ type: "necroticImpact", kind: attack.kind, x: attack.x, y: attack.y });
       // Стрела остаётся в кадре попадания; шар сменяется взрывом.
       attack.resolved = attack.flight > 0 && !necrotic && !["fire", "cityFireball"].includes(attack.kind);
@@ -876,7 +916,7 @@ DWR.Sim = (function () {
   function advanceWarrior(run, dt) {
     const warrior = run.heroes.warrior;
     warrior.walking = false;
-    if (!warrior.alive || warrior.attackPose || controlled(warrior) || dt <= 0) return;
+    if (!warrior.alive || warrior.attackPose || controlled(warrior) || warrior.effects.has("dryadVines") || dt <= 0) return;
     const { warriorAdvanceSpeed, warriorStopRange, warriorRearGap } = C().battle;
     const speed = warriorAdvanceSpeed + (run.stats.wStride || 0);
     if (warrior.bypass) {
@@ -905,7 +945,7 @@ DWR.Sim = (function () {
     const range = meleeRange(target, warriorStopRange);
     const clearOtherSide = !run.enemies.some(enemy => enemy.alive && (enemy.x - warrior.x) * direction <= 0);
     // Летающие дракончики стреляют через строй, а щитоносец под щитом стоит на месте.
-    const willBypass = target.taunted && !isSummonedWhelp(target) && !raisedShield(target) && !target.def.dragon;
+    const willBypass = tauntTarget(run, target) && !isSummonedWhelp(target) && !raisedShield(target) && !target.def.dragon;
     if (blockers.length && clearOtherSide && !willBypass && !target.bypass) {
       warrior.returnToFormation = true;
       beginBypass(warrior, bypassDestination(blockers.at(-1), target, range));
@@ -935,6 +975,7 @@ DWR.Sim = (function () {
 
   function specialAttackKey(unit) {
     const attack = unit.attack;
+    if (attack?.ancientMove) return attack.ancientMove;
     if (attack?.swampMove) return attack.swampMove;
     if (attack?.riftMove) return C().riftMoves[attack.riftMove]?.cast ?? null;
     if (attack?.dragonMove === "breath") return "dragonBreath";
@@ -949,6 +990,7 @@ DWR.Sim = (function () {
 
   function noiseBombHit(run, enemy, stun) {
     if (enemy.def.interruptImmune || enemy.effects.has("riftStone")) return;
+    if (enemy.silverSentinel && enemy.attack?.ancientMove !== "silverSentinelBeam") return;
     let interrupted = false;
     if (enemy.ritual && !enemy.ritual.hit) {
       cancelRitual(enemy);
@@ -966,7 +1008,9 @@ DWR.Sim = (function () {
       } else if (timer) {
         enemy[timer + "T"] = enemy.def[timer].cooldown ?? enemy.def[timer].everySec;
         interrupted = true;
-      } else if (special === "dragonBreath" || special === "dragonSummon" || enemy.attack.swampMove) interrupted = true;
+      } else if (special === "dragonBreath" || special === "dragonSummon" || enemy.attack.swampMove || enemy.attack.ancientMove) {
+        interrupted = true;
+      }
       if (special || !enemy.boss) {
         enemy.attack = null;
         enemy.atkT = enemy.interval;
@@ -1113,6 +1157,178 @@ DWR.Sim = (function () {
       if (!hero.alive || Math.abs(hero.x - target.x) > move.radius) continue;
       hitHero(run, hero, damage * (hero === target ? 1 : move.splash), caster, kind);
       if (hero.alive && Math.random() < move.burnChance) grantStatus(run, hero, "riftBurn", caster.kind);
+    }
+  }
+
+  function resolveDryadSpore(run, attack) {
+    const { caster, damage, x, y } = attack;
+    const { radius } = caster.def.attack;
+    run.fx.push({ type: "dryadSporeImpact", caster, x, y, radius });
+    for (const id of run.heroOrder) {
+      const hero = run.heroes[id];
+      if (!hero.alive || Math.abs(hero.x - x) > radius) continue;
+      hitHero(run, hero, damage, caster, "dryadSpore");
+      // Повторное попадание продлевает яд с сохранением интервала между тиками.
+      if (hero.alive) grantStatus(run, hero, "dryadPoison", caster.kind);
+    }
+  }
+
+  function startSentinelDischarge(run, caster) {
+    const { windup, recovery } = caster.def.discharge;
+    caster.discharged = true;
+    caster.walking = false;
+    caster.attack = { ancientMove: "sentinelDischarge", originX: caster.x, windup, recovery, t: 0, hit: false };
+    run.fx.push({ type: "sentinelArmorBroken", caster, x: caster.x });
+    soundCue(run, "castLight", caster.x);
+  }
+
+  function startSilverSentinelMove(enemy, ancientMove, { windup, recovery }, details = {}) {
+    enemy.attack = { ancientMove, windup, recovery, t: 0, hit: false,
+      originX: enemy.x, direction: enemy.facing, ...details };
+  }
+
+  function startSilverSentinelDischarge(run, enemy) {
+    const { discharge } = enemy.def;
+    enemy.silverSentinel.phase = "discharge";
+    startSilverSentinelMove(enemy, "silverSentinelDischarge", discharge, { radius: discharge.radius });
+    run.fx.push({ type: "sentinelArmorBroken", caster: enemy, x: enemy.x });
+    soundCue(run, "castLight", enemy.x);
+  }
+
+  function nextSilverSentinelTarget(run, sentinel) {
+    for (let step = 1; step <= run.heroOrder.length; step++) {
+      const index = (sentinel.targetIndex + step) % run.heroOrder.length;
+      const hero = run.heroes[run.heroOrder[index]];
+      if (!hero.alive) continue;
+      sentinel.targetIndex = index;
+      return hero;
+    }
+    return null;
+  }
+
+  function startSilverSentinelDash(run, enemy, target) {
+    const { dash } = enemy.def.silverSentinel;
+    const sentinel = enemy.silverSentinel;
+    const { w } = C().canvas;
+    // При развороте у края арены корпус и шкалы должны оставаться в кадре.
+    const margin = enemy.h * 0.45;
+    const landing = side => Math.max(margin, Math.min(w - margin, target.x + side * dash.gap));
+    let side = sentinel.dashSide;
+    let targetX = landing(side);
+    if (Math.abs(targetX - enemy.x) < dash.gap * 0.5) {
+      side = -side;
+      targetX = landing(side);
+    }
+    sentinel.dashSide = -side;
+    sentinel.dashT = dash.cooldown;
+    enemy.facing = Math.sign(targetX - enemy.x) || enemy.facing;
+    startSilverSentinelMove(enemy, "silverSentinelDash", dash, { targetX, duration: dash.duration, lockedTarget: target });
+    run.fx.push({ type: "silverSentinelDash", caster: enemy, unit: target, x: enemy.x, targetX,
+      direction: enemy.facing, duration: dash.windup + dash.duration + dash.recovery });
+  }
+
+  function releaseSilverSentinelAttack(run, enemy, attack) {
+    const { ancientMove, originX, direction, lockedTarget, radius } = attack;
+    if (ancientMove === "silverSentinelSword") {
+      const move = enemy.def.attack;
+      if (!lockedTarget.alive || Math.abs(lockedTarget.x - enemy.x) > move.range) return;
+      meleeImpact(run, enemy, lockedTarget, "enemy");
+      hitHero(run, lockedTarget, attackDamage(enemy, enemy.dmg * (move.damageMul ?? 1)), enemy, ancientMove);
+      run.fx.push({ type: ancientMove, caster: enemy, unit: lockedTarget, x: lockedTarget.x, direction,
+        targetX: attack.targetX, targetY: attack.targetY });
+      return;
+    }
+    const discharge = ancientMove === "silverSentinelDischarge";
+    if (!discharge && ancientMove !== "silverSentinelBeam") return;
+    const move = discharge ? enemy.def.discharge : enemy.def.silverSentinel.beam;
+    const damage = attackDamage(enemy, enemy.dmg * move.damageMul);
+    run.fx.push({ type: ancientMove, caster: enemy, x: originX, direction, radius });
+    for (const id of run.heroOrder) {
+      const hero = run.heroes[id];
+      if (hero.alive && (!discharge || Math.abs(hero.x - originX) <= radius)) hitHero(run, hero, damage, enemy, ancientMove);
+    }
+  }
+
+  function tickSilverSentinelAttack(run, enemy, dt) {
+    const { attack, silverSentinel: sentinel } = enemy;
+    const { ancientMove, windup, recovery } = attack;
+    const movement = attack.duration ?? 0;
+    const contact = windup + movement;
+    attack.t += dt;
+    if (ancientMove === "silverSentinelDash" && !attack.hit && attack.t >= windup) {
+      const progress = Math.min(1, (attack.t - windup) / movement);
+      enemy.x = attack.originX + (attack.targetX - attack.originX) * progress;
+    } else if (ancientMove === "silverSentinelSword" && !attack.hit) {
+      attack.targetX = attack.lockedTarget.x;
+      attack.targetY = torsoY(attack.lockedTarget);
+    }
+    if (!attack.hit && attack.t + 1e-9 >= contact) {
+      attack.hit = true;
+      if (movement) enemy.x = attack.targetX;
+      releaseSilverSentinelAttack(run, enemy, attack);
+    }
+    if (run.over || attack.t + 1e-9 < contact + recovery) return;
+
+    enemy.attack = null;
+    const { repair } = enemy.def.silverSentinel;
+    if (ancientMove === "silverSentinelDischarge") {
+      // Окно урона открывается после разряда и остаётся ограниченным на весь каст.
+      sentinel.phase = "repair";
+      sentinel.repairDamageLeft = enemy.maxHp / 4;
+      startSilverSentinelMove(enemy, "silverSentinelRepair", { windup: repair.windup, recovery: 0 });
+      run.fx.push({ type: "silverSentinelRepair", caster: enemy, x: enemy.x, duration: repair.windup });
+      soundCue(run, "guard", enemy.x);
+    } else if (ancientMove === "silverSentinelRepair") {
+      sentinel.phase = "armored";
+      sentinel.repairDamageLeft = 0;
+      enemy.armor = enemy.maxArmor;
+      startSilverSentinelMove(enemy, "silverSentinelRestore", { windup: 0, recovery: repair.recovery }, { hit: true });
+      run.fx.push({ type: "silverSentinelRestore", caster: enemy, x: enemy.x, duration: repair.recovery });
+    }
+  }
+
+  function tickSilverSentinel(run, enemy, dt) {
+    const sentinel = enemy.silverSentinel;
+    const { beam } = enemy.def.silverSentinel;
+    sentinel.dashT -= dt;
+    sentinel.beamT -= dt;
+    enemy.atkT -= dt * effectMultiplier(enemy, "attackSpeedMultiplier");
+    if (enemy.attack) {
+      tickSilverSentinelAttack(run, enemy, dt);
+      return;
+    }
+    if (controlled(enemy)) return;
+    const dashReady = sentinel.dashT <= 1e-9;
+    const previousTarget = run.heroes[run.heroOrder[sentinel.targetIndex]];
+    const target = dashReady || !previousTarget?.alive ? nextSilverSentinelTarget(run, sentinel) : previousTarget;
+    if (!target) return;
+    enemy.facing = Math.sign(target.x - enemy.x) || enemy.facing;
+    if (dashReady) {
+      startSilverSentinelDash(run, enemy, target);
+    } else if (sentinel.beamT <= 1e-9) {
+      sentinel.beamT = beam.cooldown;
+      startSilverSentinelMove(enemy, "silverSentinelBeam", beam, { lockedTarget: target });
+      soundCue(run, "castFire", enemy.x);
+    } else if (enemy.atkT <= 1e-9 && Math.abs(target.x - enemy.x) <= enemy.def.attack.range) {
+      enemy.atkT = enemy.interval;
+      startSilverSentinelMove(enemy, "silverSentinelSword", enemy.def.attack,
+        { lockedTarget: target, targetX: target.x, targetY: torsoY(target) });
+      soundCue(run, "swing", enemy.x);
+    }
+  }
+
+  function tickDeathBurst(run, caster, dt) {
+    const burst = caster.deathBurst;
+    const { windup, radius, damageMul } = caster.def.deathBurst;
+    burst.elapsed += dt;
+    if (burst.elapsed + 1e-9 < windup) return;
+    caster.deathBurst = null;
+    const { x } = burst;
+    const damage = caster.dmg * damageMul;
+    run.fx.push({ type: "sealDeathBurst", caster, x, radius });
+    for (const id of run.heroOrder) {
+      const hero = run.heroes[id];
+      if (hero.alive && Math.abs(hero.x - x) <= radius) hitHero(run, hero, damage, caster, "sealDeathBurst");
     }
   }
 
@@ -1445,6 +1661,113 @@ DWR.Sim = (function () {
     queueAttack(run, enemy, hero, "swampMark", spell.damage * enemy.multiplier, { flight: spell.flight, arc: 14 });
   }
 
+  function releaseAncientCast(run, caster, attack) {
+    const { ancientMove, direction, lockedTarget: unit, originX: x } = attack;
+    if (ancientMove === "dryadVines") {
+      const damage = attackDamage(caster, caster.dmg * caster.def.vines.damageMul);
+      for (const id of run.heroOrder) {
+        const hero = run.heroes[id];
+        if (!hero.alive) continue;
+        hitHero(run, hero, damage, caster, ancientMove);
+        if (hero.alive) {
+          interruptHero(run, hero, ancientMove, undefined, caster.kind);
+          run.fx.push({ type: "status", unit: hero, id: ancientMove });
+        }
+      }
+      return;
+    }
+    if (ancientMove === "sentinelDischarge") {
+      const { radius, damageMul } = caster.def.discharge;
+      const damage = attackDamage(caster, caster.dmg * damageMul);
+      run.fx.push({ type: ancientMove, caster, x, radius });
+      for (const id of run.heroOrder) {
+        const hero = run.heroes[id];
+        if (hero.alive && Math.abs(hero.x - x) <= radius) hitHero(run, hero, damage, caster, ancientMove);
+      }
+      return;
+    }
+    if (ancientMove === "sentinelBreath") {
+      const { range, damageMul } = caster.def.breath;
+      const damage = attackDamage(caster, caster.dmg * damageMul);
+      run.fx.push({ type: ancientMove, caster, x, direction, range });
+      soundCue(run, "furnaceWave", x);
+      for (const id of run.heroOrder) {
+        const hero = run.heroes[id];
+        const gap = (hero.x - x) * direction;
+        if (hero.alive && gap >= 0 && gap <= range) hitHero(run, hero, damage, caster, ancientMove);
+      }
+      return;
+    }
+    if (!targetable(unit)) return;
+    let amount;
+    if (ancientMove === "sealEmpower") {
+      if (unit.effects.has("sealEmpower")) return;
+      grantStatus(run, unit, "sealEmpower", caster.kind);
+    } else {
+      amount = restoreHealth(run, unit, unit.maxHp * caster.def.support.healFraction);
+      if (!amount) return;
+    }
+    run.fx.push({ type: ancientMove, caster, unit, x: unit.x, y: torsoY(unit), amount });
+  }
+
+  function tickAncientCast(run, enemy, target, dt) {
+    const { vines, breath, support } = enemy.def;
+    enemy.ancientT -= dt;
+    if (support) enemy.sealHealT -= dt;
+    const attack = enemy.attack;
+    if (!attack) {
+      if (enemy.bypass) return false;
+      let spell, move;
+      let aimed = target;
+      if (vines && enemy.ancientT <= 1e-9) {
+        spell = vines;
+        move = "dryadVines";
+      } else if (breath && enemy.ancientT <= 1e-9 && Math.abs(enemy.x - target.x) <= breath.range) {
+        spell = breath;
+        move = "sentinelBreath";
+      } else if (support && !tauntTarget(run, enemy)) {
+        spell = support;
+        const canSupport = (unit, ability) => unit.kind === "bronzeSentinel" && !run.enemies.some(ally =>
+          ally.alive && ally.attack?.ancientMove === ability && !ally.attack.hit && ally.attack.lockedTarget === unit);
+        move = "sealHeal";
+        aimed = enemy.sealHealT <= 1e-9 ? nearestEnemy(run, enemy.x, unit =>
+          unit.hp <= unit.maxHp * support.healAt && canSupport(unit, "sealHeal")) : null;
+        if (!aimed && enemy.ancientT <= 1e-9) {
+          move = "sealEmpower";
+          aimed = nearestEnemy(run, enemy.x, unit => !unit.effects.has("sealEmpower") && canSupport(unit, "sealEmpower"));
+        }
+        if (!aimed) return false;
+      } else return false;
+
+      const direction = Math.sign(aimed.x - enemy.x) || enemy.facing;
+      enemy.facing = direction;
+      enemy.walking = false;
+      if (move === "sealHeal") enemy.sealHealT = support.healCooldown;
+      else enemy.ancientT = spell.cooldown;
+      enemy.attack = { ancientMove: move, windup: spell.windup, recovery: spell.recovery, t: 0, hit: false,
+        targetX: aimed.x, targetY: torsoY(aimed), direction, originX: enemy.x, lockedTarget: aimed };
+      soundCue(run, move === "sentinelBreath" ? "castFire" : "castLight", enemy.x);
+      return true;
+    }
+    if (!attack.ancientMove) return false;
+    attack.t += dt;
+    if (support && !attack.hit) {
+      if (!targetable(attack.lockedTarget)) {
+        enemy.attack = null;
+        return false;
+      }
+      attack.targetX = attack.lockedTarget.x;
+      attack.targetY = torsoY(attack.lockedTarget);
+    }
+    if (!attack.hit && attack.t + 1e-9 >= attack.windup) {
+      attack.hit = true;
+      if (!support) enemy.atkT = enemy.interval;
+      releaseAncientCast(run, enemy, attack);
+    }
+    if (attack.t + 1e-9 >= attack.windup + attack.recovery) enemy.attack = null;
+    return true;
+  }
+
   function enemyAttack(run, e, target, dt, justStopped) {
     const attackDt = dt * effectMultiplier(e, "attackSpeedMultiplier");
     e.atkT -= attackDt;
@@ -1467,6 +1790,7 @@ DWR.Sim = (function () {
       return;
     }
     const provoked = tauntTarget(run, e);
+    const turnsToAim = e.def.city || e.def.vines || e.def.support;
     if (!e.attack) {
       const heavy = !!smash && e.smashT <= (smash.field ? 0 : e.interval);
       const buffing = !!buff && e.buffT <= 0 && buffAllies(run, buff).length > 0;
@@ -1485,10 +1809,10 @@ DWR.Sim = (function () {
       if (justStopped || (heavy && smash.field)) e.atkT = windup;
       let lockedTarget = null;
       if ((freezing || stunning) && !provoked) lockedTarget = chooseHero(run, () => true);
-      else if (move?.aimRear && !provoked) {
+      else if (!provoked && (move?.aimRear || move?.aimRearChance && Math.random() < move.aimRearChance)) {
         lockedTarget = isSummonedWhelp(e) ? target : chooseHero(run, hero => hero.id !== "warrior") ?? target;
       }
-      if (e.def.city) e.facing = Math.sign((lockedTarget ?? target).x - e.x) || e.facing;
+      if (turnsToAim) e.facing = Math.sign((lockedTarget ?? target).x - e.x) || e.facing;
       e.attack = { windup, recovery, heavy, buffing, howling, freezing, guarding, stunning, lockedTarget,
         tornado: castingTornado,
         beam: !!move?.beam, projectile: move?.projectile,
@@ -1506,7 +1830,9 @@ DWR.Sim = (function () {
       attack.provoked = true;
     }
     const aimed = attack.lockedTarget ?? target;
-    if (e.def.city && e.def.ranged && !attack.buffing) e.facing = Math.sign(aimed.x - e.x) || e.facing;
+    if (turnsToAim && e.def.ranged && !attack.buffing) {
+      e.facing = Math.sign(aimed.x - e.x) || e.facing;
+    }
     attack.targetX = aimed.x;
     attack.targetY = torsoY(aimed);
     attack.t = attack.windup - Math.max(0, e.atkT);
@@ -1576,6 +1902,9 @@ DWR.Sim = (function () {
         if (aimed.alive) queueAttack(run, e, aimed, "cityFireball", dmg, { flight, arc, burnChance });
       } else if (attack.projectile === "necroticOrb") {
         queueAttack(run, e, aimed, "necroticOrb", dmg, { flight: 0.40, arc: 8 });
+      } else if (attack.projectile === "dryadSpore" || attack.projectile === "sealBeam") {
+        const { flight, arc } = e.def.attack;
+        if (aimed.alive) queueAttack(run, e, aimed, attack.projectile, dmg, { flight, arc });
       } else {
         queueAttack(run, e, aimed, "enemyArrow", dmg, { flight: 0.28, arc: 18, offsetX: 18 });
       }
@@ -1619,7 +1948,9 @@ DWR.Sim = (function () {
       tickStatuses(enemy, dt);
       tickRegeneration(run, enemy, dt);
       tickEscape(run, enemy, dt);
+      if (enemy.deathBurst) tickDeathBurst(run, enemy, dt);
     }
+    if (run.over) return;
     for (const id of run.heroOrder) {
       const hero = run.heroes[id], pose = hero.attackPose;
       tickHeroDamage(run, hero, dt);
@@ -1691,7 +2022,7 @@ DWR.Sim = (function () {
           const precise = run.autoSkills.has("preciseShot") && castTargeted(run, "preciseShot", tgt);
           if (!precise && (!run.autoSkills.has("multishot") || !useMultishot(run, tgt))) {
             ranger.facing = Math.sign(tgt.x - ranger.x) || ranger.facing;
-            const windup = startAttackPose(ranger, Math.min(ranger.interval, AUTO_MOTION.ranger), ARROW_RELEASE);
+            const windup = startAttackPose(ranger, Math.min(ranger.interval, AUTO_MOTION.ranger), C().battle.rangerRelease);
             queueAttack(run, ranger, tgt, "arrow", ranger.dmg, { windup, flight: 0.22, arc: 26, offsetX: -12 });
           }
           ranger.atkT = Math.max(ranger.interval, precise ? SKILL_SWING.preciseShot : 0);
@@ -1704,6 +2035,7 @@ DWR.Sim = (function () {
     for (const e of run.enemies) {
       if (!e.alive) continue;
       if (e.rift) { tickRiftEnemy(run, e, dt); continue; }
+      if (e.silverSentinel) { tickSilverSentinel(run, e, dt); continue; }
       if (e.shieldLowerT > 0) e.shieldLowerT = Math.max(0, e.shieldLowerT - dt);
       if (controlled(e) || e.shieldLowerT > 0) { e.walking = false; continue; }
       if (e.def.dragon) { tickDragon(run, e, dt); continue; }
@@ -1725,16 +2057,18 @@ DWR.Sim = (function () {
       if (e.def.swamp) tickSwampTimers(run, e, dt);
       if ((e.def.summon || e.def.raise) && tickRitual(run, e, dt)) continue;
       if (e.def.swamp && tickSwampCast(run, e, target, dt)) continue;
+      if (e.ancientT !== undefined && tickAncientCast(run, e, target, dt)) continue;
       const followDuringWindup = provoked && !e.def.ranged && !e.attack?.hit && !e.attack?.howling;
       if ((!e.attack || followDuringWindup) && advanceEnemyBypass(run, e, dt)) {
         enemyAttack(run, e, target, dt, false);
         continue;
       }
-      if (provoked || (e.flanking || e.def.raise || e.def.city) && (!e.def.city || !e.attack)) {
+      const approachesAtRange = e.def.city || e.def.ranged && e.ancientT !== undefined;
+      if (provoked || (e.flanking || e.def.raise || approachesAtRange) && (!approachesAtRange || !e.attack)) {
         e.facing = Math.sign(target.x - e.x) || e.facing;
       }
       const wasWalking = e.walking;
-      if (e.def.ranged && (!e.def.city || e.attack)) e.walking = false;
+      if (e.def.ranged && (!approachesAtRange || e.attack)) e.walking = false;
       else if (!e.attack?.howling) {
         const gap = (target.x - e.x) * e.facing - (e.def.stopRange ?? 95) - e.lane;
         if (gap > 0) {
@@ -1795,13 +2129,12 @@ DWR.Sim = (function () {
     const cooldown = skillId === "heal" ? C().heroes.priest.healCD : s.cooldown;
     const duration = s.type === "auto" ? h.interval : Math.max(1, cooldown - (run.stats[skillId + "Haste"] || 0));
     const frozen = h.effects.has("frozen"), impaled = h.effects.has("riftImpaled");
-    const stunned = h.effects.has("stunned") || h.effects.has("swampSleep");
     const casting = s.owner === "priest" && Boolean(h.attackPose) ||
       run.attacks.some(shot => shot.skillId === skillId && shot.startX === null && !shot.cancelled);
     const volley = skillId === "preciseShot" && rangerSpecialInFlight(run);
-    return { cost, left, duration, frozen, stunned, impaled, casting, volley,
+    return { cost, left, duration, frozen, stunned: stunned(h), impaled, casting, volley,
       ready: run.equipped.has(skillId) && h.alive && !controlled(h) && !casting && !volley && left === 0 && h[s.res] >= cost &&
-        (skillId !== "taunt" || run.enemies.some(enemy => enemy.alive && !enemy.escape)) };
+        (skillId !== "taunt" || run.enemies.some(canTaunt)) };
   }
 
   function startSkillCooldown(run, skillId, duration = skillStatus(run, skillId).duration) {
@@ -1857,7 +2190,7 @@ DWR.Sim = (function () {
         { windup, flight: distant ? 0.24 : 0, skillId });
     } else { // preciseShot
       interruptAutoAttack(run, h, "arrow");
-      const windup = startAttackPose(h, duration, ARROW_RELEASE, skillId);
+      const windup = startAttackPose(h, duration, C().battle.rangerRelease, skillId);
       const precise = skillAmount(run, skillId, e);
       queueAttack(run, h, e, "precise", precise, { windup, flight: 0.20, arc: 5, skillId });
     }
@@ -2034,7 +2367,7 @@ DWR.Sim = (function () {
     if (skillId === "sacrifice" && !run.heroOrder.some(id => id !== h.id && run.heroes[id].alive)) return false;
     if (!spendSkill(run, skillId, h, s.res)) return false;
     if (skillId === "taunt") {
-      for (const enemy of run.enemies) if (enemy.alive && !enemy.escape) enemy.taunted = true;
+      for (const enemy of run.enemies) if (canTaunt(enemy)) enemy.taunted = true;
       run.fx.push({ type: "taunt", unit: h });
       return true;
     }
@@ -2063,7 +2396,7 @@ DWR.Sim = (function () {
       .sort((a, b) => Math.abs(a.x - ranger.x) - Math.abs(b.x - ranger.x));
     const targets = [first, ...others].slice(0, s.targets);
     ranger.facing = Math.sign(first.x - ranger.x) || ranger.facing;
-    const windup = startAttackPose(ranger, Math.min(ranger.interval, SKILL_SWING.multishot), ARROW_RELEASE, id);
+    const windup = startAttackPose(ranger, Math.min(ranger.interval, SKILL_SWING.multishot), C().battle.rangerRelease, id);
     const damage = skillAmount(run, id);
     for (let i = 0; i < s.targets; i++) {
       const targetIndex = i % targets.length, lane = i === 1 ? -1 : i === 2 ? 1 : 0;

@@ -56,6 +56,7 @@ DWR.State = (function () {
       riftDone: false,
       dragonCityDone: false,
       swampDone: false,
+      ancientMagicDone: false,
       lichDiaryDeciphered: false, // открывается после победы в локации древней магии
       lichFinalRoute: null,       // priestess, victory или fear после выбора ветки финала
       bestiary: {},            // { id локации: виды встреченных противников }

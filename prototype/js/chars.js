@@ -4,15 +4,34 @@ window.DWR = window.DWR || {};
 
 DWR.Chars = (function () {
   const BODY_PX = 72, BOTTOM_PAD = 3;
-  const WARRIOR_RIG_BODY_PX = 65; // От макушки до подошв в составном спрайте воина.
-  const HERO_COMBAT_DENSITY = 2, WARRIOR_WALK_COLUMNS = 8;
+  const HERO_COMBAT_DENSITY = 2;
   const WALK_FRAMES = 16, FALL_FRAMES = 12;
   // За цикл опорная стопа проходит две длины шага в координатах карты.
-  const WALK_CYCLE = { warrior: 48 / WARRIOR_RIG_BODY_PX, goblinW: 36 / 64, goblinKing: 32 / 64, skeletonW: 40 / 74,
+  const WALK_CYCLE = { warrior: 0.74, goblinW: 36 / 64, goblinKing: 32 / 64, skeletonW: 40 / 74,
     wolfhound: 0.84, werewolf: 0.6, lycan: 0.45, "orc-shield": 0.56, "orc-axe": 0.59, krag: 0.46,
     swampGhost: 0.9, swampVampire: 0.62, swampKnight: 0.54 };
-  const RANGER_CLIPS = { multishot: "ranger-multishot", preciseShot: "ranger-precise" };
-  const FALLEN_BOUNDS = { warrior: [64, 105, 113], priest: [54, 97, 114], ranger: [54, 103, 114] };
+  // Точка опоры указана в пикселях ячейки. Высота жрицы от макушки до пола одинакова во всех атласах.
+  const PRIEST_BODY = 420;
+  // Центр сферы в каждом кадре огненного заклинания, в координатах ячейки атласа.
+  const PRIEST_FIRE_ORB = [[195, 84], [188, 83], [182, 81], [182, 80], [209, 82], [216, 83], [205, 84], [195, 84]];
+  const PRIEST_POSES = {
+    idle:   { key: "priest-idle", count: 1, x: 132, floor: 462 },
+    walk:   { key: "priest-walk", count: 8, x: 132, floor: 462 },
+    heal:   { key: "priest-heal", count: 8, x: 132, floor: 502 },
+    attack: { key: "priest-fire-cast", count: 8, x: 132, floor: 502 },
+    dead:   { key: "priest-death", count: 4, x: 179, floor: 460 }
+  };
+  // Рост и опора замерены отдельно: исходные листы лучника нарисованы в разных масштабах.
+  const RANGER_ATTACK = { key: "ranger-attack", count: 8, x: 145, floor: 448, body: 420 };
+  const RANGER_POSES = {
+    idle:  { key: "ranger-idle", count: 1, x: 171, floor: 471, body: 450 },
+    walk:  { key: "ranger-walk", count: 6, x: 178, floor: 471, body: 460 },
+    dead:  { key: "ranger-death", count: 6, x: 276, floor: 475, body: 462 },
+    attack: RANGER_ATTACK,
+    multishot: { ...RANGER_ATTACK, key: "ranger-multishot" },
+    preciseShot: { ...RANGER_ATTACK, key: "ranger-precise" }
+  };
+  const RANGER_FALL_STARTS = [0, 0.15 / 0.55, 0.26 / 0.55, 0.37 / 0.55, 0.46 / 0.55, 1];
   // Внешний контур goblinK.png в пикселях позволяет опереть упавшего короля на спину.
   const KING_HULL = [
     [0, 61], [12, 23], [14, 17], [16, 14], [19, 11], [28, 5], [33, 2], [36, 1], [40, 0], [45, 0],
@@ -26,15 +45,15 @@ DWR.Chars = (function () {
   const BOW_ANGLE = -1.05;
   const BOWS = { goblinA: [27, 40, BOW_ANGLE], skeletonA: [26, 41, -0.65] };
   const STAFFS = { skeletonM: [45, 18, 0.24], lich: [62, 11, 0.25] };
-  // Время позы, углы плеча, предплечья, клинка и наклона корпуса.
-  const WARRIOR_POSES = [
-    [0, 1.79, 0.90, 0.26, 0],
-    [0.24, 2.42, -1.33, -2.30, -0.045],
-    [DWR.CONFIG.battle.warriorContact, 0.75, -0.08, -0.12, 0.070],
-    [0.69, 1.19, 0.51, 0.59, 0.045],
-    [1, 1.79, 0.90, 0.26, 0]
-  ];
-  const WARRIOR_SHOULDER = [70.5, 64.5];
+  const WARRIOR_ATTACK = { key: "warrior-attack", count: 6, x: 78, floor: 577, body: 420 };
+  const WARRIOR_POSES = {
+    idle: { key: "warrior-idle", count: 1, x: 125, floor: 453, body: 420 },
+    walk: { key: "warrior-walk", count: 8, x: 125, floor: 453, body: 420 },
+    attack: WARRIOR_ATTACK,
+    powerStrike: WARRIOR_ATTACK,
+    dead: { key: "warrior-death", count: 4, x: 193, floor: 461, body: 418 }
+  };
+  const WARRIOR_FALL_STARTS = [0, 0.20 / 0.59, 0.42 / 0.59, 1];
   const OUTLINE_OFFSETS = [[-4, 0], [4, 0], [0, -4], [0, 4], [-3, -3], [-3, 3], [3, -3], [3, 3]];
   const smooth = t => t * t * (3 - 2 * t);
   const clamp = t => Math.max(0, Math.min(1, t));
@@ -188,9 +207,7 @@ DWR.Chars = (function () {
     ctx.restore();
   }
 
-  function drawFallen(ctx, unit, img, scale, w, base, progress, density) {
-    const bounds = FALLEN_BOUNDS[unit.kind];
-    const [left, right, bottom] = bounds ? bounds.map(value => value * density) : [0, img.naturalWidth, img.naturalHeight];
+  function drawFallen(ctx, unit, img, scale, w, base, progress) {
     const king = unit.kind === "goblinKing";
     const land = DWR.CONFIG.enemies[unit.kind]?.death?.land;
     const fall = smooth(king ? clamp((progress - 0.16) / (land - 0.16)) : progress);
@@ -199,8 +216,8 @@ DWR.Chars = (function () {
     const angle = fall * (king ? -109 * Math.PI / 180 : (unit.fallForward ? 1 : -1) * Math.PI / 2) + recoil + stagger;
     const depth = 1 - (king ? 0.22 : 0.34) * fall;
     const sin = Math.sin(angle), cos = Math.cos(angle);
-    const edge = unit.fallForward ? right : left;
-    let x = unit.x, lift = ((edge * scale - w / 2) * sin + (bottom * scale - base) * cos) * depth;
+    const edge = unit.fallForward ? img.naturalWidth : 0;
+    let x = unit.x, lift = ((edge * scale - w / 2) * sin + (img.naturalHeight * scale - base) * cos) * depth;
     if (king) {
       let left = Infinity, right = -Infinity, lowest = -Infinity;
       const sign = facing(unit);
@@ -303,86 +320,6 @@ DWR.Chars = (function () {
     return canvas;
   }
 
-  function warriorPose(progress) {
-    let i = 1;
-    while (progress > WARRIOR_POSES[i][0]) i++;
-    const [start, ...from] = WARRIOR_POSES[i - 1];
-    const [end, ...to] = WARRIOR_POSES[i];
-    const t = smooth((progress - start) / (end - start));
-    return from.map((angle, j) => angle + (to[j] - angle) * t);
-  }
-
-  function limbEnd(x, y, length, angle) {
-    return [x + length * Math.cos(angle), y + length * Math.sin(angle)];
-  }
-
-  function warriorGrip(arm, fore) {
-    const elbow = limbEnd(...WARRIOR_SHOULDER, 8.8, arm);
-    return { elbow, hand: limbEnd(...elbow, 10.9, fore) };
-  }
-
-  function drawWarrior(ctx, unit, pose) {
-    const body = DWR.Assets.img["warrior-body"];
-    const upper = DWR.Assets.img["warrior-upper"], fore = DWR.Assets.img["warrior-fore"];
-    const blade = DWR.Assets.img["warrior-blade"];
-    if (![body, upper, fore, blade].every(part => part?.naturalWidth)) return false;
-    const swinging = pose === "attack" || pose === "powerStrike";
-    const progress = clamp(unit.poseT || 0);
-    const atlas = DWR.Assets.walk.warrior;
-    const walking = pose === "walk" && atlas?.naturalWidth;
-    const step = walking ? walkFrame(unit) : 0;
-    const stride = Math.sin(step / WALK_FRAMES * Math.PI * 2);
-    const [baseArm, baseForearm, baseSword, lean] = warriorPose(swinging ? progress : 0);
-    const arm = baseArm + stride * 0.16, forearm = baseForearm + stride * 0.10, sword = baseSword + stride * 0.095;
-    const { elbow, hand } = warriorGrip(arm, forearm);
-    const scale = unit.h / WARRIOR_RIG_BODY_PX;
-    // Геометрия анимации остаётся в исходных координатах, растр вдвое плотнее.
-    const w = body.naturalWidth, h = body.naturalHeight;
-    const logicalW = w / HERO_COMBAT_DENSITY, logicalH = h / HERO_COMBAT_DENSITY;
-
-    ctx.save();
-    ctx.translate(unit.x, unit.y);
-    ctx.scale(facing(unit) * scale, scale);
-    if (lean) ctx.rotate(lean);
-    ctx.translate(-logicalW / 2, -(logicalH - BOTTOM_PAD));
-    ctx.imageSmoothingEnabled = false;
-    hitFlash(ctx, unit);
-    if (walking) {
-      const column = step % WARRIOR_WALK_COLUMNS, row = Math.floor(step / WARRIOR_WALK_COLUMNS);
-      ctx.drawImage(atlas, column * w, row * h, w, h, 0, 0, logicalW, logicalH);
-      ctx.translate(0, -Math.round(1.4 * Math.abs(stride)));
-    } else ctx.drawImage(body, 0, 0, logicalW, logicalH);
-
-    if (swinging && progress > 0.30 && progress < 0.61) {
-      const [prevArm, prevFore, prevSword] = warriorPose(progress - 0.075);
-      const [midArm, midFore, midSword] = warriorPose(progress - 0.038);
-      const trail = warriorGrip(prevArm, prevFore).hand;
-      const middle = warriorGrip(midArm, midFore).hand;
-      const fade = smooth(clamp((progress - 0.30) / 0.07)) * smooth(clamp((0.61 - progress) / 0.09));
-      ctx.fillStyle = pose === "powerStrike"
-        ? "rgba(255,205,128," + 0.60 * fade + ")" : "rgba(237,243,255," + 0.45 * fade + ")";
-      ctx.beginPath();
-      ctx.moveTo(...limbEnd(...hand, 29, sword));
-      ctx.quadraticCurveTo(...limbEnd(...middle, 31, midSword), ...limbEnd(...trail, 28, prevSword));
-      ctx.lineTo(...limbEnd(...trail, 26, prevSword));
-      ctx.quadraticCurveTo(...limbEnd(...middle, 23, midSword), ...limbEnd(...hand, 18, sword));
-      ctx.fill();
-    }
-
-    function drawPart(image, x, y, angle, px, py) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(angle);
-      ctx.drawImage(image, -px, -py, image.naturalWidth / HERO_COMBAT_DENSITY, image.naturalHeight / HERO_COMBAT_DENSITY);
-      ctx.restore();
-    }
-    drawPart(upper, ...WARRIOR_SHOULDER, arm, 3, 6);
-    drawPart(blade, ...hand, sword, 7, 5);
-    drawPart(fore, ...elbow, forearm, 3, 6);
-    ctx.restore();
-    return true;
-  }
-
   function drawCreature(ctx, unit, atlas, time) {
     if (!atlas?.naturalWidth) return;
     const { attack, pose, poseT } = unit;
@@ -436,11 +373,73 @@ DWR.Chars = (function () {
     ctx.restore();
   }
 
+  function atlasFrame(pose, t) {
+    return Math.min(pose.count - 1, Math.floor(clamp(t) * pose.count));
+  }
+
+  function rangerFrame(pose, t) {
+    if (pose === RANGER_POSES.dead) return RANGER_FALL_STARTS.findLastIndex(start => t >= start);
+    if (pose.count !== RANGER_ATTACK.count) return atlasFrame(pose, t);
+    // Первые пять кадров ведут к спуску тетивы. Шестой совпадает с выпуском снаряда симулятором.
+    const release = DWR.CONFIG.battle.rangerRelease;
+    return t < release ? Math.min(4, Math.floor(5 * t / release))
+      : Math.min(7, 5 + Math.floor(3 * (t - release) / (1 - release)));
+  }
+
+  function warriorFrame(pose, t) {
+    if (pose === WARRIOR_POSES.dead) return WARRIOR_FALL_STARTS.findLastIndex(start => t >= start);
+    if (pose !== WARRIOR_ATTACK) return atlasFrame(pose, t);
+    // В четвёртом кадре меч проходит перед воином в момент боевого контакта.
+    const contact = DWR.CONFIG.battle.warriorContact;
+    if (t < contact) return Math.min(2, Math.floor(3 * t / contact));
+    const recovery = (t - contact) / (1 - contact);
+    if (recovery < 0.22) return 3;
+    return recovery < 0.44 ? 4 : 5;
+  }
+
+  function drawSwordTrail(ctx, frame, power) {
+    // Короткий след у острия в двух ударных кадрах. Координаты отсчитаны от стоп.
+    ctx.save();
+    ctx.fillStyle = power ? "rgba(255,205,128,0.6)" : "rgba(237,243,255,0.45)";
+    ctx.beginPath();
+    if (frame === 3) {
+      ctx.moveTo(251, -370); ctx.quadraticCurveTo(251, -405, 224, -437);
+      ctx.quadraticCurveTo(243, -405, 234, -366);
+    } else {
+      ctx.moveTo(208, -119); ctx.quadraticCurveTo(237, -154, 244, -198);
+      ctx.quadraticCurveTo(228, -154, 194, -131);
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawAtlasHero(ctx, unit, poses, selectFrame = atlasFrame) {
+    const pose = poses[unit.pose] ?? poses.idle;
+    const atlas = DWR.Assets.img[pose.key];
+    if (!atlas?.naturalWidth) return;
+    const t = clamp(unit.poseT || 0);
+    const frame = selectFrame(pose, t);
+    const width = atlas.naturalWidth / pose.count, height = atlas.naturalHeight;
+    const scale = unit.h / (pose.body ?? PRIEST_BODY);
+    ctx.save();
+    ctx.translate(unit.x, unit.y);
+    ctx.scale(facing(unit) * scale, scale);
+    if (unit.pose === "hit") ctx.rotate(-0.15);
+    if (unit.pose === "bomb") ctx.rotate(0.16 * Math.sin(t * Math.PI * 2) * (1 - t));
+    ctx.imageSmoothingEnabled = true;
+    hitFlash(ctx, unit);
+    if (pose === WARRIOR_ATTACK && (frame === 3 || frame === 4)) drawSwordTrail(ctx, frame, unit.pose === "powerStrike");
+    ctx.drawImage(atlas, frame * width, 0, width, height, -pose.x, -pose.floor, width, height);
+    ctx.restore();
+  }
+
   function draw(ctx, unit, time = 0) {
     const A = DWR.Assets;
     if (!A.ready) return;
+    if (unit.kind === "priest") return drawAtlasHero(ctx, unit, PRIEST_POSES);
+    if (unit.kind === "ranger") return drawAtlasHero(ctx, unit, RANGER_POSES, rangerFrame);
+    if (unit.kind === "warrior") return drawAtlasHero(ctx, unit, WARRIOR_POSES, warriorFrame);
     const pose = unit.pose || "idle";
-    if (unit.kind === "warrior" && pose !== "dead" && drawWarrior(ctx, unit, pose)) return;
     const baseImage = A.img[unit.kind];
     const enemy = DWR.CONFIG.enemies[unit.kind];
     if (enemy?.city) {
@@ -487,16 +486,12 @@ DWR.Chars = (function () {
     }
 
     const hero = !!A.frames[unit.kind];
-    const clipId = pose === "heal" ? "priest" : RANGER_CLIPS[pose] ||
-      (pose === "attack" || pose === "powerStrike" ? (unit.kind === "priest" ? "priest-cast" : unit.kind) : null);
+    const clipId = pose === "attack" || pose === "powerStrike" ? unit.kind : null;
     const clip = A.frames[clipId];
     const progress = clamp(unit.poseT || 0);
     const frameT = progress * (clip?.length || 0);
     const index = clip ? Math.min(clip.length - 1, Math.floor(frameT)) : 0;
-    const release = A.img["priest-release"];
-    const fromClip = frame => clipId === "priest-cast" && frame === 3 && unit.castReleased && release?.naturalWidth
-      ? release : clip?.[frame];
-    const current = fromClip(index);
+    const current = clip?.[index];
     const idle = A.frames[unit.kind]?.[0];
     const fallback = idle?.naturalWidth ? idle : baseImage;
     const img = current?.naturalWidth ? current : fallback;
@@ -506,7 +501,7 @@ DWR.Chars = (function () {
     const w = img.naturalWidth * scale;
     const base = (img.naturalHeight - (hero ? BOTTOM_PAD * density : 0)) * scale;
     if (pose === "dead") {
-      drawFallen(ctx, unit, img, scale, w, base, progress, density);
+      drawFallen(ctx, unit, img, scale, w, base, progress);
       return;
     }
 
@@ -524,7 +519,7 @@ DWR.Chars = (function () {
     if (lean) ctx.rotate(lean);
     ctx.imageSmoothingEnabled = false;
     hitFlash(ctx, unit);
-    const next = clip && (index + 1 < clip.length ? fromClip(index + 1) : fallback);
+    const next = clip && (index + 1 < clip.length ? clip[index + 1] : fallback);
     // Смешиваем только конец фазы. В момент спуска или удара заданный кадр уже виден целиком.
     const sameSize = next?.naturalWidth === img.naturalWidth && next.naturalHeight === img.naturalHeight;
     const mix = sameSize ? smooth(clamp((frameT - index - 0.52) / 0.48)) : 0;
@@ -565,20 +560,16 @@ DWR.Chars = (function () {
     draw(ctx, unit, time);
   }
 
-  function releasePoint(unit, clipId, index, x, y) {
-    const frame = DWR.Assets.frames[clipId]?.[index];
-    if (!frame?.naturalWidth) return null;
-    const scale = unit.h / BODY_PX;
-    return { x: unit.x + (x - frame.naturalWidth / (2 * HERO_COMBAT_DENSITY)) * scale * facing(unit),
-      y: (y - (frame.naturalHeight / HERO_COMBAT_DENSITY - BOTTOM_PAD)) * scale };
+  function bowRelease(unit) {
+    const scale = unit.h / RANGER_ATTACK.body;
+    return { x: unit.x + (283 - RANGER_ATTACK.x) * scale * facing(unit),
+      y: (120 - RANGER_ATTACK.floor) * scale };
   }
 
-  function bowRelease(unit, pose) {
-    return releasePoint(unit, RANGER_CLIPS[pose] || "ranger", 4, 97, 58.5);
-  }
-
-  function fireRelease(unit) {
-    return releasePoint(unit, "priest-cast", 3, 103, 32);
+  function fireRelease(unit, poseT = 0.5) {
+    const pose = PRIEST_POSES.attack, scale = unit.h / PRIEST_BODY;
+    const [x, y] = PRIEST_FIRE_ORB[atlasFrame(pose, poseT)];
+    return { x: unit.x + (x - pose.x) * scale * facing(unit), y: (y - pose.floor) * scale };
   }
 
   return { draw, drawOutlined, walkProgress, bowRelease, fireRelease, enemyBowRelease, staffPoint };

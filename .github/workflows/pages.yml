@@ -40,7 +40,7 @@ jobs:
           mkdir -p _site/assets/sprites
           cp -R prototype/index.html prototype/style.css prototype/css prototype/js _site/
           cp -R prototype/assets/out prototype/assets/backgrounds _site/assets/
-          cp -R prototype/assets/sprites/dragon-city _site/assets/sprites/
+          cp -R prototype/assets/sprites/dragon-city prototype/assets/sprites/ancient-magic _site/assets/sprites/
 
       - name: Upload game
         id: upload

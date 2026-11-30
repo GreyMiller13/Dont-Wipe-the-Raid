@@ -53,8 +53,11 @@ DWR.CONFIG = {
       progress: "dragonCityDone", unlockAfter: "rift", loadOnSelect: true, continueOnWin: true,
       loot: { normal: 10, boss: 150, chest: 170 } },
     swamp: { name: "Мрачные топи", rooms: Array.from({ length: 9 }, (_, i) => 68 + i), treasure: 77,
-      progress: "swampDone", unlockAfter: "dragonCity", loadOnSelect: true,
+      progress: "swampDone", unlockAfter: "dragonCity", loadOnSelect: true, continueOnWin: true,
       loot: { normal: 11, boss: 180, chest: 200 } },
+    ancientMagic: { name: "Древняя магия", rooms: Array.from({ length: 11 }, (_, i) => 78 + i), treasure: 89,
+      progress: "ancientMagicDone", unlockAfter: "swamp", loadOnSelect: true,
+      loot: { normal: 12, boss: 200, chest: 220 } },
     demoPreview: { name: "Привал", rooms: [], unlockAfter: "rift", previewArt: "assets/backgrounds/demo-camp.webp" }
   },
   rooms: [
@@ -136,7 +139,19 @@ DWR.CONFIG = {
     { id: 75, art: "swamp-07", floorY: 550, tier: 3, enemies: ["swampKnight", "swampKnight"] },
     { id: 76, art: "swamp-08", floorY: 553, tier: 4, enemies: ["swampVampire", "swampKnight", "swampGhost"] },
     { id: 77, art: "swamp-09", floorY: 553, boss: true, enemies: ["swampLich"] },
-    { id: 78, art: "swamp-10", floorY: 554, chest: true, enemies: [] }
+    { id: 78, art: "swamp-10", floorY: 554, chest: true, enemies: [] },
+    { id: 79, art: "ancient-magic-01", floorY: 518, tier: 0, enemies: ["dryad", "dryad"] },
+    { id: 80, art: "ancient-magic-02", floorY: 518, tier: 1, enemies: ["dryad", "dryad", "dryad"] },
+    { id: 81, art: "ancient-magic-03", floorY: 535, tier: 2, enemies: ["dryad", "dryad", "dryad"] },
+    { id: 82, art: "ancient-magic-04", floorY: 544, tier: 2, enemies: ["dryad", "dryad", "dryad", "dryad"] },
+    { id: 83, art: "ancient-magic-05", floorY: 553, tier: 1, enemies: ["bronzeSentinel"] },
+    { id: 84, art: "ancient-magic-06", floorY: 553, tier: 1, enemies: ["bronzeSentinel", "bronzeSentinel"] },
+    { id: 85, art: "ancient-magic-07", floorY: 553, tier: 2, enemies: ["bronzeSentinel", "sealKeeper"] },
+    { id: 86, art: "ancient-magic-08", floorY: 553, tier: 3, enemies: ["bronzeSentinel", "sealKeeper"] },
+    { id: 87, art: "ancient-magic-09", floorY: 544, tier: 3, enemies: ["bronzeSentinel", "bronzeSentinel", "sealKeeper"] },
+    { id: 88, art: "ancient-magic-10", floorY: 544, tier: 4, enemies: ["bronzeSentinel", "sealKeeper", "sealKeeper"] },
+    { id: 89, art: "ancient-magic-11", floorY: 444, boss: true, enemies: ["silverSentinel"] },
+    { id: 90, art: "ancient-magic-12", floorY: 544, chest: true, enemies: [] }
   ],
   enemyGrowthPerRoom: 0.15, // m = 1 + 0.15*(боевая комната - 1)
 
@@ -267,7 +282,34 @@ DWR.CONFIG = {
         mark: { initial: 10, cooldown: 22, windup: 0.9, recovery: 0.45, flight: 0.4, damage: 26 },
         volley: { initial: 15, cooldown: 17, windup: 2, recovery: 0.55, flight: 0.5, damage: 20,
           perSummon: 0.10, maxBonus: 0.4, afterSummon: 4 } },
-      escape: { duration: 1.8, tint: "#cfb3ff" } }
+      escape: { duration: 1.8, tint: "#cfb3ff" } },
+    dryad: { name: "Дриада", hp: 165, dmg: 18, interval: 3.15, sizeMul: 1.14,
+      ranged: true, speed: 126, stopRange: 395,
+      fall: { duration: 0.76, land: 0.85 },
+      attack: { windup: 0.70, recovery: 0.44, projectile: "dryadSpore", flight: 0.6, arc: 78,
+        radius: 122, aimRearChance: 0.22 },
+      vines: { initial: 6.2, stagger: 1.6, cooldown: 15, windup: 1.15, recovery: 0.55, damageMul: 0.6 } },
+    bronzeSentinel: { name: "Бронзовый дозорный", hp: 335, armor: 175, dmg: 33, interval: 3.5, sizeMul: 1.86,
+      speed: 106, stopRange: 155, formationGap: 31,
+      fall: { duration: 0.91, land: 0.88 },
+      attack: { windup: 0.8, recovery: 0.55, impact: "sentinelFist", stunChance: 0.6, stun: 1.25 },
+      discharge: { windup: 1.2, recovery: 0.5, radius: 245, damageMul: 1.05 },
+      breath: { initial: 7.6, stagger: 2.8, cooldown: 14, windup: 1.35, recovery: 0.68, range: 415, damageMul: 0.9 } },
+    silverSentinel: { name: "Серебряный дозорный", hp: 1040, armor: 240, dmg: 35, interval: 2.5,
+      sizeMul: 1.48, spawnX: 0.75, boss: true, death: { duration: 1.44, land: 0.76 / 1.44 },
+      attack: { windup: 0.35, recovery: 0.54, range: 168 },
+      discharge: { windup: 0.44, recovery: 0.69, radius: 225, damageMul: 0.92 },
+      silverSentinel: {
+        dash: { initial: 0.8, cooldown: 4, windup: 0.20, duration: 0.32, recovery: 0.35, gap: 115 },
+        beam: { initial: 6.5, cooldown: 13, windup: 0.50, recovery: 0.71, damageMul: 0.68 },
+        repair: { windup: 5.5, recovery: 0.96 }
+      } },
+    sealKeeper: { name: "Смотритель печатей", hp: 155, dmg: 18, interval: 2.45, sizeMul: 0.72, lift: 64,
+      ranged: true, speed: 119, stopRange: 720,
+      attack: { windup: 0.65, recovery: 0.4, projectile: "sealBeam", flight: 0.62, arc: 12 },
+      deathBurst: { windup: 1.05, radius: 140, damageMul: 1.25, fxDuration: 0.65 },
+      support: { initial: 0.18, stagger: 0.28, cooldown: 5, healCooldown: 4.2,
+        windup: 0.75, recovery: 0.36, healAt: 0.9, healFraction: 0.24 } }
   },
   riftMotion: { burrow: 1.42, petrify: 0.88, unstone: 0.73, merge: 3.05 },
   riftMoves: {
@@ -290,6 +332,11 @@ DWR.CONFIG = {
     swampSleep: { name: "Сон", duration: 1.25, dispelPriority: 4, color: "#cdb4ef" },
     swampReflect: { name: "Отражение урона", duration: 2.3, dispelBuff: true, color: "#bccef5" },
     swampMark: { name: "Печать могилы", duration: 3, dispelPriority: 5, color: "#d09bec", bossSpecial: true },
+    dryadPoison: { name: "Отравление спорами", duration: 4, tickSec: 1, healthFraction: 0.026,
+      dispelPriority: 3, color: "#b9d26a", area: true },
+    dryadVines: { name: "Опутан лианами", duration: 3, stun: 1.25, dispelPriority: 2, color: "#99c579" },
+    sealEmpower: { name: "Усиление дозорного", duration: 5.5, damageMultiplier: 1.38,
+      dispelBuff: true, color: "#f4c773" },
     lycanRegen: { name: "Регенерация", dispelBuff: false, color: "#85d9a2" },
     orcGuard: { name: "Защита щитом", duration: 3, damageTakenMultiplier: 0.4, dispelBuff: true, after: "orcExposed", color: "#a8cce7" },
     orcExposed: { name: "Открытая стойка", duration: 2, damageTakenMultiplier: 1.2, dispelPriority: 1, color: "#ffe496" },
@@ -365,7 +412,8 @@ DWR.CONFIG = {
     warriorStopRange: 106,
     warriorRearGap: 96,
     bypassDepth: 24,
-    warriorContact: 0.48
+    warriorContact: 0.48,
+    rangerRelease: 2 / 3
   },
   saveKey: "dwr_save_v1"
 };

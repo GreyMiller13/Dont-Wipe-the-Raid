@@ -259,7 +259,7 @@ DWR.Upgrade = (function () {
       const style = `${position};--branch:${theme.color};--branch-line:${theme.line}`;
       if (kind === "branch") {
         const image = owner === "raid" ? '<img class="up-node-icon" src="assets/out/coin.png" alt="" draggable="false">'
-          : `<span class="scr-portrait"><img src="assets/out/${owner}.png" alt="" draggable="false"></span>`;
+          : `<span class="scr-portrait"><img src="${DWR.Assets.portraitUrl(owner)}" alt="" draggable="false"></span>`;
         return `<div class="up-vertex up-branch" style="${style}">${image}<h3 class="up-node-label">${name}</h3></div>`;
       }
       const node = S.nodeDef(id), count = S.nodeCount(id);

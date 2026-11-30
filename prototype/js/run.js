@@ -85,7 +85,20 @@ DWR.Run = (function () {
     swampSummon: ["Призыв нежити", "#d1a7ff", "M3 21l5-9 4 3 3-8 6 14M12 8V3m-5 7L4 6m15 5 2-4"],
     swampMark: ["Печать могилы", "#ee9eef", "M12 3l8 9-8 9-8-9zm0 5v8m-3-5h6"],
     swampVolley: ["Погребальный залп", "#ffb27d", "M3 6l17 6M3 12h17M3 18l17-6m-6-3 6 3-6 3"],
-    swampReflect: ["Отражение урона", "#e0e6ea", "M12 3l7 3v6q0 5-7 9-7-4-7-9V6zM8 15l8-7m-4 0h4v4"]
+    swampReflect: ["Отражение урона", "#e0e6ea", "M12 3l7 3v6q0 5-7 9-7-4-7-9V6zM8 15l8-7m-4 0h4v4"],
+    dryadSpore: ["Бросок спор", "#e2ce74", "M11 19c-4-1-7-6-4-10 3-5 12-5 12 1 0 4-5 9-8 9zM9 16l7-6M7 5l-2-2m-1 9H2"],
+    dryadVines: ["Опутывающие лианы", "#99c579", "M6 21q9-4 2-10T15 3M9 17q8-9 11-5M8 11q-7-1-5-6m12 4 5-4"],
+    sentinelDischarge: ["Электрический разряд", "#a8dfff", "M13 2 5 14h6l-1 8 9-12h-6z"],
+    silverSentinelDash: ["Рывок", "#a8dfff", "M2 6h11m-7 6h14m-6-5 6 5-6 5M2 18h11"],
+    silverSentinelSword: ["Удар мечом", "#a8dfff", "M4 20l5-5m-2-2 4 4m-3-3L18 4l2 0v2L10 16"],
+    silverSentinelBeam: ["Луч по всей арене", "#a8dfff", "M3 12h18m-5-5 5 5-5 5M8 7l-5 5 5 5"],
+    silverSentinelDischarge: ["Электрический разряд", "#a8dfff", "M13 2 5 14h6l-1 8 9-12h-6z"],
+    silverSentinelRepair: ["Ремонт брони", "#9fe4d6", "M12 3l8 3v6q0 6-8 9-8-3-8-9V6zM12 8v8m-4-4h8"],
+    sentinelBreath: ["Огненное дыхание", "#ffae62", "M20 11l-5 2-4-4-4 1-3-4m15 8-6 2-7-2-3 2m15 0-4 4H9"],
+    sealEmpower: ["Усиление дозорного", "#fad382", "M12 3l8 9-8 9-8-9zm0 13V8m-3 3 3-3 3 3"],
+    sealHeal: ["Ремонт дозорного", "#a9e39b", "M12 4v16M4 12h16M5 8l3-3m8 14 3-3M5 16l3 3m8-14 3 3"],
+    sealBeam: ["Некротический луч", "#d9a8ff", "M4 18 20 6m-6 0h6v6M5 12l-2-2m10 9 2 2"],
+    sealDeathBurst: ["Взрыв смотрителя", "#ffae72", "M12 3l2 6 6-2-3 5 4 4-6-1-3 6-2-6-7 1 5-4-3-6 5 3z"]
   };
   for (const art of Object.values(CAST_ART)) if (art[2]) art[2] = new Path2D(art[2]);
   CAST_ART.swampSmash = ["Сокрушающий удар", ...CAST_ART.smash.slice(1)];
@@ -100,7 +113,8 @@ DWR.Run = (function () {
     riftStone: CAST_ART.riftPetrify[2], riftImpaled: CAST_ART.riftSpike[2], riftCloak: CAST_ART.riftCloak[2],
     sacrifice: new Path2D("M12 3l8 3v6q0 6-8 9-8-3-8-9V6zm0 13-4-4q-3-4 1-4 2 0 3 2 1-2 3-2 4 0 1 4z"),
     swampMark: CAST_ART.swampMark[2], swampReflect: CAST_ART.swampReflect[2],
-    swampSleep: new Path2D("M14 3a9 9 0 1 0 7 12Q9 18 14 3zM6 5h3m-1.5-1.5v3")
+    swampSleep: new Path2D("M14 3a9 9 0 1 0 7 12Q9 18 14 3zM6 5h3m-1.5-1.5v3"),
+    dryadPoison: CAST_ART.dryadSpore[2], dryadVines: CAST_ART.dryadVines[2], sealEmpower: CAST_ART.sealEmpower[2]
   };
   const SWAMP_SHOTS = new Set(["swampMark", "swampVolley"]);
   const SWAMP_TRANSFERS = {
@@ -127,7 +141,8 @@ DWR.Run = (function () {
     fireImpact: "fireImpact", necroticImpact: "necroticImpact", necroticBeam: "beam", groundSmash: "smash",
     howl: "howl", freeze: "freeze", thaw: "thaw", summon: "summon", raise: "summon", dispel: "dispel",
     massHeal: "massHeal", bombImpact: "bombImpact", noiseBombImpact: "noiseBombImpact",
-    furnaceInterrupt: "guard", shieldBroken: "armorBreak"
+    furnaceInterrupt: "guard", shieldBroken: "armorBreak", sealDeathBurst: "bombImpact",
+    silverSentinelDash: "swing", silverSentinelBeam: "beam", silverSentinelDischarge: "smash", silverSentinelRestore: "thaw"
   };
   const STATUS_SOUNDS = { orcWarCry: "warCry", orcGuard: "guard", kragRage: "armorBreak", sacrifice: "sacrifice" };
   let R = null;                      // состояние текущего забега
@@ -177,7 +192,8 @@ DWR.Run = (function () {
 
   function deathProgress(unit) {
     const since = R.deaths.get(unit);
-    const duration = unit.def?.death?.duration ?? unit.def?.fall?.duration ?? (unit.id ? 0.26 : 0.43);
+    const duration = unit.def?.death?.duration ?? unit.def?.fall?.duration ??
+      ({ ranger: 0.55, priest: 0.8, warrior: 0.59 }[unit.id] ?? 0.43);
     return since === undefined ? 1 : Math.min(1, (R.time - since) / duration);
   }
 
@@ -186,10 +202,12 @@ DWR.Run = (function () {
   }
 
   const keepsCorpse = unit => !unit.alive && !unit.despawned && (unit.def?.city ||
-    unit.kind === "swampKnight" || unit.kind === "swampVampire");
+    unit.kind === "swampKnight" || unit.kind === "swampVampire" ||
+    unit.def?.fall && DWR.AncientMagicMotion.has(unit.kind));
   const hasSwampFall = unit => !unit.alive && !unit.despawned && unit.def?.motion?.[0]?.startsWith("swamp") && !unit.boss;
   function hasFinishingDeath() {
-    return R.sim.enemies.some(unit => (keepsCorpse(unit) || hasSwampFall(unit)) && deathProgress(unit) < 1);
+    return R.sim.enemies.some(unit => (keepsCorpse(unit) || hasSwampFall(unit)) && deathProgress(unit) < 1) ||
+      R.auras.some(effect => effect.ancientFx === "sealDeathBurst");
   }
 
   function hasEscapingBoss() {
@@ -213,7 +231,8 @@ DWR.Run = (function () {
       !(R.sim.heroes.warrior.alive && R.sim.heroes.warrior.returnToFormation) &&
       !hasExitHazard() && !hasFallingBoss() && !hasFinishingDeath() && !hasEscapingBoss() && !priestCasting() &&
       !R.sim.bombThrows.length &&
-      !R.sim.attacks.some(attack => attack.target.id && (attack.target.alive || attack.kind === "riftFireball") && !attack.resolved) &&
+      !R.sim.attacks.some(attack => attack.target.id && !attack.resolved &&
+        (attack.target.alive || attack.kind === "riftFireball" || attack.kind === "dryadSpore")) &&
       !R.sim.tornadoes.some(tornado => !tornado.caster.id) &&
       !R.items.some(isLichBook) &&
       (!curRoom().chest || R.chestOpened || chestLocked());
@@ -394,8 +413,8 @@ DWR.Run = (function () {
         R.deaths.set(unit, R.time);
         const land = (unit.def.death ?? unit.def.fall)?.land;
         // Лут появляется ближе к концу анимации и не заслоняет падение.
-        const groundEnemy = (unit.def.city || hasSwampFall(unit)) && !DWR.Sim.airLift(unit);
-        if (land != null && (ev.boss || groundEnemy)) R.landingLoot.add(unit);
+        const groundEnemy = (keepsCorpse(unit) || hasSwampFall(unit)) && !DWR.Sim.airLift(unit);
+        if (unit.deathBurst || (land != null && (ev.boss || groundEnemy))) R.landingLoot.add(unit);
         else {
           if (!unit.noLoot) dropLoot(unit);
           DWR.Audio.play("down", unit.x);
@@ -417,21 +436,27 @@ DWR.Run = (function () {
     }
     sim.events.length = 0;
     for (const unit of R.landingLoot) {
-      if (deathProgress(unit) < (unit.def.death ?? unit.def.fall).land) continue;
+      const land = (unit.def.death ?? unit.def.fall)?.land;
+      if (unit.deathBurst || (land != null && deathProgress(unit) < land)) continue;
       R.landingLoot.delete(unit);
       if (!unit.noLoot) dropLoot(unit);
-      DWR.Audio.play("down", unit.x);
+      if (!unit.def.deathBurst) DWR.Audio.play(unit.kind === "silverSentinel" ? "bombImpact" : "down", unit.x);
     }
 
     // Визуальные эффекты удара возникают только после расчёта попадания.
     for (const f of sim.fx) {
       const cue = f.type === "sound" ? f.cue
-        : f.type === "meleeImpact" ? (f.blocked ? "guard" : f.kind)
+        : f.type === "meleeImpact" ? (f.blocked ? "guard" : f.kind === "sentinelFist" ? "enemy" : f.kind)
         : f.type === "status" ? STATUS_SOUNDS[f.id]
         : f.type === "heal" && !f.massHeal ? (f.potion ? "potion" : "heal") : FX_SOUNDS[f.type];
       if (cue) DWR.Audio.play(cue, f.x ?? f.unit?.x ?? f.caster?.x);
       if (f.type === "sound") continue;
-      if (f.type === "fireImpact") R.explosions.push({ x: f.x, y: FLOOR + f.y, t: 0 });
+      const ancientEffect = DWR.AncientMagicMotion.effectFromEvent(f, FLOOR);
+      if (ancientEffect) {
+        R.auras.push(ancientEffect);
+      }
+      else if (f.type === "sentinelArmorBroken") floater(f.x, FLOOR - f.caster.h * 0.65, "Броня пробита", "#a8dfff");
+      else if (f.type === "fireImpact") R.explosions.push({ x: f.x, y: FLOOR + f.y, t: 0 });
       else if (f.type === "meleeImpact") R.meleeImpacts.push({ ...f, t: 0, art: MELEE_ART[f.blocked ? "guard" : f.kind] });
       else if (f.type === "necroticImpact") {
         R.auras.push({ x: f.x, y: FLOOR + f.y, t: 0.35, necrotic: true, color: CAST_ART[f.kind]?.[1] });
@@ -595,6 +620,11 @@ DWR.Run = (function () {
     if (target?.def.dragon) {
       // Летящего перед боссом дракончика можно выбрать поверх его широкой области.
       target = R.sim.enemies.find(e => !e.def.dragon && underCursor(e)) ?? target;
+    } else if (target && DWR.AncientMagicMotion.has(target.kind)) {
+      // При перекрытии фигур выбираем ту, которую сцена рисует поверх остальных.
+      for (const e of R.sim.enemies) {
+        if (underCursor(e) && DWR.Sim.bypassFloorOffset(e) >= DWR.Sim.bypassFloorOffset(target)) target = e;
+      }
     }
     const owner = DWR.CONFIG.skills[R.aim?.id]?.owner;
     if (!target || !owner || R.aim?.id === "hunterMark") return target ?? null;
@@ -608,7 +638,8 @@ DWR.Run = (function () {
       return p.x > unit.x - unit.h * 0.63 && p.x < unit.x + unit.h * 1.22 &&
         p.y > ground - unit.h - 10 && p.y < ground + 10;
     }
-    const halfWidth = unit.def?.rift || unit.def?.city ? Math.max(55, unit.h * 0.37) : 55;
+    const halfWidth = DWR.AncientMagicMotion.has(unit.kind) ? DWR.AncientMagicMotion.targetHalfWidth(unit)
+      : unit.def?.rift || unit.def?.city ? Math.max(55, unit.h * 0.37) : 55;
     const height = unit.effects.has("riftStone") ? unit.h * 0.72 : unit.h;
     return Math.abs(p.x - unit.x) < halfWidth && p.y > ground - height - 10 && p.y < ground + 10;
   }
@@ -835,6 +866,10 @@ DWR.Run = (function () {
     drawUnits(ctx);
     for (const enemy of R.sim.enemies) {
       if (enemy.def.dragon) DWR.CityMotion.drawDragonFire(ctx, DWR.Assets.img, enemy, FLOOR);
+      if (enemy.kind === "silverSentinel") {
+        const floor = FLOOR + DWR.Sim.bypassFloorOffset(enemy) - DWR.Sim.airLift(enemy);
+        DWR.AncientMagicMotion.drawSilverAttackFx(ctx, DWR.Assets.img, enemy, floor, CV().w);
+      }
     }
     for (const tornado of R.sim.tornadoes) drawFireTornado(ctx, tornado);
     drawCastBars(ctx);
@@ -960,7 +995,8 @@ DWR.Run = (function () {
     ctx.beginPath(); ctx.ellipse(x, y, w, h, 0, 0, 7); ctx.fill();
   }
 
-  const showsBossName = e => e.boss && (e.def.spritePoses || e.def.motion || e.def.rift || e.def.dragon);
+  const showsBossName = e => e.boss && (e.def.spritePoses || e.def.motion || e.def.rift || e.def.dragon ||
+    DWR.AncientMagicMotion.has(e.kind));
 
   function drawUnits(ctx) {
     const sim = R.sim;
@@ -985,31 +1021,44 @@ DWR.Run = (function () {
     const p = e.rift ? riftPose(e) : unitPose(e);
     const visible = DWR.Sim.targetable(e);
     const airLift = DWR.Sim.airLift(e);
+    const ancient = DWR.AncientMagicMotion.has(e.kind);
+    const silver = e.kind === "silverSentinel";
+    const silverFalling = silver && !e.alive && p.poseT < e.def.death.land;
     if (e.def.dragon) {
       const landed = p.pose === "dead" && p.poseT >= e.def.fall.land;
       shadow(ctx, e.x + e.h * (landed ? 0.17 : 0.30), e.h * (landed ? 0.68 : 0.53));
+    } else if (ancient && (visible || keepsCorpse(e) || e.deathBurst || silverFalling)) {
+      ctx.save();
+      if (airLift) ctx.globalAlpha *= 0.58;
+      shadow(ctx, e.x, e.h * (silver || e.kind === "bronzeSentinel" ? 0.36 : 0.26));
+      ctx.restore();
     } else if (visible || !e.alive && e.def.city) shadow(ctx, e.x, e.h * 0.22);
-    const drawUnit = R.hoverTarget === e ? DWR.Chars.drawOutlined : DWR.Chars.draw;
-    const attack = e.ritual ? { ritual: true, t: e.ritual.t, windup: e.ritual.duration } : e.attack;
+    const outlined = R.hoverTarget === e, flash = (R.flash.get(e) || 0) / 0.18;
     ctx.save();
     if (e.appearT > 0) ctx.globalAlpha = 1 - e.appearT / 0.4;
-    const cloak = e.effects.get("riftCloak");
-    drawUnit(ctx, { kind: e.kind, x: e.x, y: FLOOR - airLift, airLift, h: e.h, facing: e.facing, attack, ...p, externalEffects: true,
-      despawned: e.despawned,
-      shieldRaised: e.def.guard?.armor && e.armor > 0, shieldLowering: e.shieldLowerT > 0,
-      cloakT: cloak && e.alive ? (cloak.duration - cloak.left) / DWR.RiftMotion.clips.burning.duration : undefined,
-      enraged: e.kind === "krag" && e.armor === 0, fallForward: e.x + e.h > CV().w,
-      flash: (R.flash.get(e) || 0) / 0.18 }, R.time);
+    if (ancient) {
+      DWR.AncientMagicMotion.draw(ctx, DWR.Assets.img, e, { ...p, floor: FLOOR, lift: airLift,
+        time: R.time, flash, outlined });
+    } else {
+      const drawUnit = outlined ? DWR.Chars.drawOutlined : DWR.Chars.draw;
+      const attack = e.ritual ? { ritual: true, t: e.ritual.t, windup: e.ritual.duration } : e.attack;
+      const cloak = e.effects.get("riftCloak");
+      drawUnit(ctx, { kind: e.kind, x: e.x, y: FLOOR - airLift, airLift, h: e.h, facing: e.facing, attack, ...p,
+        externalEffects: true, despawned: e.despawned, shieldRaised: e.def.guard?.armor && e.armor > 0,
+        shieldLowering: e.shieldLowerT > 0,
+        cloakT: cloak && e.alive ? (cloak.duration - cloak.left) / DWR.RiftMotion.clips.burning.duration : undefined,
+        enraged: e.kind === "krag" && e.armor === 0, fallForward: e.x + e.h > CV().w, flash }, R.time);
+    }
     ctx.restore();
     if (visible || p.pose === "burrow") {
       const height = (p.pose === "stone" ? e.h * 0.72 : DWR.ForgeMotion.howlGeometry(e).height) + airLift;
       const barY = FLOOR - height - (e.maxArmor ? 20 : 12);
-      const width = e.def.dragon ? 150 : e.def.swamp ? 132 : e.maxArmor ? 116 : 74;
+      const width = e.def.dragon ? 150 : e.def.swamp || silver ? 132 : e.maxArmor ? 116 : 74;
       ctx.save();
       // Во время перемещения сохраняем видимым остаток здоровья того же элементаля.
       if (!visible) ctx.globalAlpha *= 0.55;
       bar(ctx, e.x, barY, width, 8, e.hp / e.maxHp, e.taunted ? "#e1a05e" : "#b8563e");
-      if (e.armor > 0) bar(ctx, e.x, barY + 10, width, 6, e.armor / e.maxArmor, "#a8cce7");
+      if (e.armor > 0 || silver) bar(ctx, e.x, barY + 10, width, 6, e.armor / e.maxArmor, "#a8cce7");
       const showName = showsBossName(e);
       if (showName) text(ctx, e.def.name, e.x, barY - 10, "600 18px", "#f6ddcf", "center");
       if (visible) {
@@ -1022,18 +1071,25 @@ DWR.Run = (function () {
         }
       }
       ctx.restore();
-    } else if (e.def.death && p.poseT < 1) drawBossDeathFx(ctx, e, p.poseT);
+    } else if (!silver && e.def.death && p.poseT < 1) drawBossDeathFx(ctx, e, p.poseT);
   }
 
   function drawHeroUnit(ctx, h) {
     if (!h.alive && !R.deaths.has(h)) return;
     const { id } = h;
     const p = unitPose(h);
+    if ((id === "priest" || id === "ranger") && R.phase === "fadein" && p.pose === "idle") {
+      const progress = Math.min(1, R.phaseT / DWR.CONFIG.fadeSec);
+      ctx.translate((progress - 1) * h.h * 0.6, 0);
+      p.pose = "walk";
+      p.poseT = progress;
+    }
     if (h.alive) shadow(ctx, h.x, 52);
     else if (curRoom().floorY !== undefined && p.poseT > 0.7) {
       ctx.save();
       ctx.globalAlpha *= (p.poseT - 0.7) / 0.3;
-      shadow(ctx, h.x - h.facing * h.h * 0.45, h.h * 0.43);
+      const offset = id === "ranger" ? 0 : 0.22;
+      shadow(ctx, h.x + h.facing * h.h * offset, h.h * 0.43);
       ctx.restore();
     }
     const spike = DWR.Sim.spikeElevation(h);
@@ -1041,14 +1097,18 @@ DWR.Run = (function () {
     const cast = h.attackPose?.spell && h.attackPose;
     if (cast && h.alive) {
       const { castTime, recovery } = DWR.CONFIG.skills[cast.spell];
-      p.poseT = cast.released ? 0.60 + 0.40 * (cast.t - castTime) / recovery : 0.60 * cast.t / castTime;
-      if (!cast.released) drawSpellCharge(ctx, h, cast.spell, cast.t / castTime);
+      p.poseT = cast.released ? 0.5 + 0.5 * (cast.t - castTime) / recovery : 0.5 * cast.t / castTime;
+      if (!cast.released && cast.spell !== "fireTornado") drawSpellCharge(ctx, h, cast.spell, p.poseT, FLOOR - spike.lift);
+    } else if (id === "priest" && p.pose === "attack") {
+      const release = DWR.CONFIG.skills.fireball.release;
+      p.poseT = p.poseT < release ? 0.5 * p.poseT / release : 0.5 + 0.5 * (p.poseT - release) / (1 - release);
     }
-    const castReleased = cast?.released || id === "priest" && R.sim.attacks.some(shot => shot.kind === "fire" && shot.startX !== null);
     const drawUnit = R.hoverTarget === h ? DWR.Chars.drawOutlined : DWR.Chars.draw;
     drawUnit(ctx, { kind: id, x: h.x, y: FLOOR - spike.lift, h: h.h, facing: h.facing, ...p,
-      castReleased, flash: (R.flash.get(h) || 0) / 0.18 }, R.time);
+      flash: (R.flash.get(h) || 0) / 0.18 }, R.time);
     if (h.alive) {
+      if (cast?.spell === "fireTornado" && !cast.released) drawSpellCharge(ctx, h, cast.spell, p.poseT, FLOOR - spike.lift);
+      DWR.AncientMagicMotion.drawVines(ctx, h, FLOOR);
       ctx.save();
       ctx.translate(0, -spike.lift);
       if (h.blockT > 0) drawBlockBubble(ctx, h);
@@ -1068,15 +1128,17 @@ DWR.Run = (function () {
     for (const e of R.sim.enemies) {
       const attack = e.attack;
       const finished = attack?.hit && attack.t > attack.windup + DWR.CONFIG.battle.castReleaseFlash;
-      if (!e.alive || (!e.furnaceCast && !e.ritual && (!attack || finished))) continue;
-      const key = e.furnaceCast ? "furnace" : e.ritual ? (e.def.swamp ? "swampSummon" : e.ritual.kind)
-        : DWR.Sim.specialAttackKey(e);
+      if (!e.deathBurst && (!e.alive || !e.furnaceCast && !e.ritual && (!attack || finished))) continue;
+      const ancient = DWR.AncientMagicMotion.has(e.kind);
+      const key = e.deathBurst ? "sealDeathBurst" : e.furnaceCast ? "furnace" : e.ritual ? (e.def.swamp ? "swampSummon" : e.ritual.kind)
+        : DWR.AncientMagicMotion.attackKey(e) ?? DWR.Sim.specialAttackKey(e);
       if (!CAST_ART[key]) continue;
-      const progress = Math.min(1, e.furnaceCast ? e.furnaceCast.elapsed / e.def.furnace.duration
+      const progress = Math.min(1, e.deathBurst ? e.deathBurst.elapsed / e.def.deathBurst.windup
+        : e.furnaceCast ? e.furnaceCast.elapsed / e.def.furnace.duration
         : e.ritual ? e.ritual.t / e.ritual.duration : attack.t / attack.windup);
       const x = Math.max(8, Math.min(e.x - total / 2, CV().w - total - 8));
       const aboveName = showsBossName(e) ? 23 : 0;
-      const height = DWR.ForgeMotion.howlGeometry(e).height;
+      const height = DWR.ForgeMotion.howlGeometry(e).height + (ancient ? DWR.Sim.airLift(e) : 0);
       let y = Math.max(6, FLOOR - height - (e.effects.size ? 77 : 47) - aboveName);
       while (y > 6 && rows.some(row => Math.abs(row.y - y) < iconSize + 4 && Math.abs(row.x - x) < total + 4)) {
         y = Math.max(6, y - iconSize - 4);
@@ -1268,9 +1330,14 @@ DWR.Run = (function () {
 
   function drawThreats(ctx) {
     for (const e of R.sim.enemies) {
+      if (e.deathBurst) {
+        const { windup, radius } = e.def.deathBurst;
+        drawGroundThreat(ctx, e.deathBurst.x, radius, e.deathBurst.elapsed / windup, CAST_ART.sealDeathBurst[1], "#c7523580");
+      }
       if (!e.alive) continue;
       if (e.appearT > 0) drawSummonCircle(ctx, e);
-      if ((e.ritual && !e.ritual.hit) || ((e.attack?.beam || e.attack?.freezing || e.attack?.swampMove) && !e.attack.hit)) {
+      if (DWR.AncientMagicMotion.has(e.kind)) drawAncientThreat(ctx, e);
+      else if ((e.ritual && !e.ritual.hit) || ((e.attack?.beam || e.attack?.freezing || e.attack?.swampMove) && !e.attack.hit)) {
         drawNecroticCharge(ctx, e);
       }
       if (e.kind === "swampKnight" && e.attack?.guarding && !e.attack.hit) drawSwampReflect(ctx, e, false);
@@ -1293,6 +1360,12 @@ DWR.Run = (function () {
         if (staff) drawMageOrb(ctx, staff.x, FLOOR + staff.y, e.attack.t / e.attack.windup, e.attack.buffing);
       }
     }
+    for (const shot of R.sim.attacks) {
+      if (shot.kind === "dryadSpore" && shot.startX !== null && !shot.resolved) {
+        const { color } = DWR.CONFIG.effects.dryadPoison;
+        drawAncientArea(ctx, shot.x, FLOOR, shot.caster.def.attack.radius, color, 0.9);
+      }
+    }
     for (const { alive, attack, x: enemyX, facing, def } of R.sim.enemies) {
       if (!alive || !attack || attack.hit || !(attack.heavy || attack.wave || attack.party)) continue;
       const k = attack.t / attack.windup;
@@ -1303,15 +1376,65 @@ DWR.Run = (function () {
         : attack.party ? CV().w / 2 : attack.targetX + range * direction / 2;
       const radius = fullField ? CV().w / 2 - 4
         : attack.heavy ? Math.max(4, x) : attack.party ? CV().w / 2 - 18 : range / 2 || 90;
+      drawGroundThreat(ctx, x, radius, k, attack.heavy ? "#ff9569" : "#e78dc4", attack.heavy ? "#c7523549" : "#ba529666");
+    }
+  }
+
+  function drawGroundThreat(ctx, x, radius, progress, color, fill) {
+    ctx.save();
+    ctx.globalAlpha = 0.28 + 0.65 * progress;
+    ctx.beginPath();
+    ctx.ellipse(x, FLOOR + 2, radius, 22, 0, 0, Math.PI * 2);
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(x, FLOOR + 2, (radius - 1) * progress, 21 * progress, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = "#ffd092"; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawAncientArea(ctx, x, y, radius, color, progress) {
+    ctx.save();
+    ctx.globalAlpha *= 0.32 + 0.55 * progress;
+    ctx.beginPath(); ctx.ellipse(x, y + 4, radius, 14, 0, 0, Math.PI * 2);
+    ctx.fillStyle = color + "26"; ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawAncientThreat(ctx, enemy) {
+    const attack = enemy.attack;
+    const key = DWR.AncientMagicMotion.attackKey(enemy);
+    if (!key || attack.hit || !CAST_ART[key]) return;
+    const color = CAST_ART[key][1];
+    const charge = Math.min(1, attack.t / attack.windup);
+    if (key === "dryadVines") {
+      for (const hero of Object.values(R.sim.heroes)) {
+        if (hero.alive) drawAncientArea(ctx, hero.x, FLOOR + DWR.Sim.bypassFloorOffset(hero), 34, color, charge);
+      }
+    } else if (key === "sentinelDischarge") {
+      drawGroundThreat(ctx, attack.originX, enemy.def.discharge.radius, charge, color, "#527fb866");
+    } else if (key === "sentinelBreath") {
+      const radius = enemy.def.breath.range / 2;
+      drawGroundThreat(ctx, attack.originX + attack.direction * radius, radius, charge, color, "#c7523549");
+    } else if (key === "dryadSpore") {
+      drawAncientArea(ctx, attack.lockedTarget?.x ?? attack.targetX, FLOOR, enemy.def.attack.radius, color, charge);
+    } else if (key === "silverSentinelBeam") {
+      drawGroundThreat(ctx, CV().w / 2, CV().w / 2 - 3, charge, color, "#4778c25c");
+    } else if (key === "silverSentinelDash" && attack.t < attack.windup) {
+      const path = attack.targetX - attack.originX;
+      drawGroundThreat(ctx, attack.originX + path / 2, Math.max(14, Math.abs(path) / 2), charge, color, "#4778c25c");
+    } else if (key === "silverSentinelSword" && attack.lockedTarget?.alive) {
+      drawAncientArea(ctx, attack.lockedTarget.x, FLOOR + DWR.Sim.bypassFloorOffset(attack.lockedTarget), 42, color, charge);
+    } else if (key === "sealEmpower" || key === "sealHeal" || key === "sealBeam") {
+      const origin = DWR.AncientMagicMotion.releasePoint(enemy, key, FLOOR);
       ctx.save();
-      ctx.globalAlpha = 0.28 + 0.65 * k;
-      ctx.beginPath();
-      ctx.ellipse(x, FLOOR + 2, radius, 22, 0, 0, Math.PI * 2);
-      ctx.fillStyle = attack.heavy ? "#c7523549" : "#ba529666"; ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = attack.heavy ? "#ff9569" : "#e78dc4"; ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(x, FLOOR + 2, (radius - 1) * k, 21 * k, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = "#ffd092"; ctx.stroke();
+      ctx.globalAlpha *= 0.26 + charge * 0.64;
+      ctx.strokeStyle = color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(origin.x, origin.y, 8 + 12 * charge, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([6, 9]);
+      ctx.lineDashOffset = reducedMotion.matches ? 0 : -R.time * 42;
+      ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(attack.targetX, FLOOR + attack.targetY); ctx.stroke();
       ctx.restore();
     }
   }
@@ -1692,6 +1815,9 @@ DWR.Run = (function () {
   function projectileOrigin(attack) {
     if (attack.origin) return attack.origin;
     const { caster, kind, facing } = attack;
+    if (kind === "dryadSpore" || kind === "sealBeam") {
+      return DWR.AncientMagicMotion.releasePoint(caster, kind, 0, attack.startX, facing);
+    }
     const source = { kind: caster.kind, h: caster.h, x: attack.startX, facing };
     if (kind === "riftFireball" || kind === "riftBoulder") {
       return DWR.RiftMotion.projectileOrigin({ ...source, y: 0 }, kind === "riftFireball" ? "fireball" : "boulder");
@@ -1704,10 +1830,7 @@ DWR.Run = (function () {
       grip = DWR.Chars.staffPoint(source, { t: 1, windup: 1, freezing: kind === "frost" });
     }
     else if (SWAMP_SHOTS.has(kind)) grip = DWR.Chars.staffPoint(source, { t: 1, windup: 1, swampMove: kind });
-    else if (kind !== "slash") {
-      const pose = kind === "multi" ? "multishot" : kind === "precise" ? "preciseShot" : undefined;
-      grip = DWR.Chars.bowRelease(source, pose);
-    }
+    else if (kind === "arrow" || kind === "multi" || kind === "precise") grip = DWR.Chars.bowRelease(source);
     return {
       x: grip?.x ?? source.x + 30 * facing,
       y: grip?.y ?? -caster.h * 0.55
@@ -1721,7 +1844,11 @@ DWR.Run = (function () {
     const dx = shot.x - start.x, dy = shot.y - start.y;
     const x = start.x + dx * k, y = FLOOR + start.y + dy * k - arc * 4 * k * (1 - k);
     const angle = Math.atan2(dy - arc * 4 * (1 - 2 * k), dx);
-    if (kind === "riftFireball" || kind === "riftBoulder") {
+    if (kind === "dryadSpore") {
+      DWR.AncientMagicMotion.drawSpore(ctx, x, y, angle, shot.t - shot.windup);
+    } else if (kind === "sealBeam") {
+      DWR.AncientMagicMotion.drawSealBeam(ctx, x, y, angle, k);
+    } else if (kind === "riftFireball" || kind === "riftBoulder") {
       DWR.RiftMotion.drawProjectile(ctx, { x, y, h: shot.caster.h, facing: Math.sign(dx) || shot.facing,
         progress: k, fire: kind === "riftFireball" });
     } else if (kind === "fire" || kind === "cityFireball") {
@@ -1981,11 +2108,18 @@ DWR.Run = (function () {
     ctx.restore();
   }
 
-  function drawSpellCharge(ctx, hero, skill, progress) {
-    const y = FLOOR - hero.h * 0.62;
+  function drawSpellCharge(ctx, hero, skill, poseT, baseY) {
+    const progress = Math.min(1, poseT * 2);
     const [ , color] = CAST_ART[skill];
     ctx.save();
-    ctx.translate(hero.x + hero.h * 0.10, y);
+    if (skill === "fireTornado") {
+      const orb = DWR.Chars.fireRelease(hero, poseT);
+      ctx.translate(orb.x, baseY + orb.y);
+      const scale = hero.h / 600;
+      ctx.scale(scale, scale);
+    } else {
+      ctx.translate(hero.x + hero.h * 0.10, baseY - hero.h * 0.62);
+    }
     ctx.globalAlpha = 0.26 + 0.58 * progress;
     ctx.strokeStyle = color; ctx.lineWidth = 2.5;
     for (let i = 0; i < 3; i++) {
@@ -1999,16 +2133,27 @@ DWR.Run = (function () {
 
   function drawFireTornado(ctx, tornado) {
     const { launch } = tornado;
-    const progress = launch ? Math.min(1, launch.elapsed / launch.duration) : 1;
-    const airborne = progress < 1;
-    const x = airborne ? launch.x + (launch.landingX - launch.x) * progress : tornado.x;
-    const y = airborne ? FLOOR + launch.y * (1 - progress ** 1.48) : FLOOR;
-    const scale = airborne ? 0.075 + 0.925 * progress ** 1.65 : 1;
+    let progress = 1, x = tornado.x, y = FLOOR;
+    if (launch && launch.elapsed < launch.duration) {
+      progress = launch.elapsed / launch.duration;
+      x = launch.x + (launch.landingX - launch.x) * progress;
+      y += launch.y * (1 - progress ** 1.48);
+    } else if (tornado.caster.id === "priest") {
+      // Начальная дуга меняет только рисунок. Попадания по-прежнему определяет симуляция.
+      progress = Math.min(1, Math.abs(x - tornado.origin) / (tornado.speed * 0.28));
+      if (progress < 1) {
+        const orb = DWR.Chars.fireRelease({ x: tornado.origin, h: tornado.caster.h, facing: tornado.direction });
+        x += (orb.x - tornado.origin) * (1 - progress);
+        y += orb.y * (1 - progress ** 1.48);
+      }
+    }
+    const scale = 0.075 + 0.925 * progress ** 1.65;
     const edge = tornado.direction < 0 ? 0 : CV().w;
     const growth = Math.min(1, Math.abs(x - (launch?.x ?? tornado.origin)) / 95);
     const fade = Math.min(1, Math.abs(edge - x) / 95);
     const height = 244 + 70 * growth, time = R.time * (reducedMotion.matches ? 6 : 15);
     ctx.save();
+    if (tornado.caster.id === "priest") y += height * 0.5 * 0.075 * (1 - progress);
     ctx.translate(x, y);
     ctx.scale(tornado.direction * scale, scale);
     ctx.globalAlpha = fade;
@@ -2151,7 +2296,9 @@ DWR.Run = (function () {
     for (const hit of R.meleeImpacts) drawMeleeImpact(ctx, hit);
     for (const a of R.auras) {
       // лечение — мягкое свечение вокруг героя (не глухая плашка поверх спрайта)
-      if (a.spellEffect) {
+      if (a.ancientFx) {
+        DWR.AncientMagicMotion.drawEffect(ctx, a, FLOOR);
+      } else if (a.spellEffect) {
         drawSpellImpact(ctx, a);
       } else if (a.transfer) {
         drawSwampTransfer(ctx, a);

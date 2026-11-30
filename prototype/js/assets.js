@@ -9,14 +9,16 @@ DWR.Assets = (function () {
   const versions = new URL(document.currentScript.src).searchParams;
   const version = versions.get("art"), heroVersion = versions.get("hero");
   const menuVersion = versions.get("menu"), cityVersion = versions.get("city"), knightVersion = versions.get("knight");
-  const bookVersion = versions.get("book");
+  const bookVersion = versions.get("book"), ancientVersion = versions.get("ancient");
   // Ключи боевых спрайтов совпадают с kind юнита.
-  const SPRITES = ["warrior", "priest", "priest-release", "ranger",
-                   "warrior-body", "warrior-upper", "warrior-fore", "warrior-blade",
-                   "map-boss", "map-chest",
+  const SPRITES = ["map-boss", "map-chest",
                    "arrow", "arrow-multishot", "arrow-precise", "coin", "rune", "chest-v2"];
-  const FRAMES = { warrior: 5, ranger: 6, priest: 6, "priest-cast": 6,
-    "ranger-multishot": 6, "ranger-precise": 6, "fireball-flight": 3, "fireball-impact": 5 };
+  const FRAMES = { "fireball-flight": 3, "fireball-impact": 5 };
+  const HERO_ATLASES = {
+    warrior: ["idle", "walk", "attack", "death"],
+    priest: ["idle", "walk", "heal", "fire-cast", "death"],
+    ranger: ["idle", "walk", "attack", "multishot", "precise", "death"]
+  };
 
   const img = {}, frames = {}, enemyLayers = {}, icons = {}, statusIcons = {}, walk = {}, falls = {};
   const cbs = [];
@@ -37,6 +39,7 @@ DWR.Assets = (function () {
   }
   function assetUrl(src) {
     const revision = /^\.\.\/backgrounds\/dragon-city-\d{2}\.webp$/.test(src) ? cityVersion ?? version
+      : /^\.\.\/(?:backgrounds\/ancient-magic-|sprites\/ancient-magic\/)/.test(src) ? ancientVersion ?? version
       : src === "swampKnight.webp" ? knightVersion ?? version
       : src === "lich-book.webp" ? bookVersion ?? version
       : src.startsWith("menu-") ? menuVersion ?? version
@@ -44,6 +47,7 @@ DWR.Assets = (function () {
     return DIR + src + (revision ? "?v=" + encodeURIComponent(revision) : "");
   }
   const iconFile = id => DWR.CONFIG.skills[id]?.icon ?? "skills/" + id + ".webp";
+  const portraitFile = id => HERO_ATLASES[id] ? id + "-v2-portrait.webp" : id + ".png";
   function done() { ready = true; cbs.splice(0).forEach(cb => cb()); }
   const artIds = rooms => new Set(rooms.map(room => room.art ?? room.id));
   const roomFile = art => typeof art === "string" ? "../backgrounds/" + art + ".webp" : "room" + art + ".jpg";
@@ -52,6 +56,12 @@ DWR.Assets = (function () {
   function preloadEnemyMotion(enemy, group) {
     for (const model of enemy.motion ?? []) {
       if (!img[model]) img[model] = loadOne(DWR.ForgeMotion.atlasFile(model), group);
+    }
+  }
+
+  function preloadAncientMotion(kind, group) {
+    for (const id of DWR.AncientMagicMotion.files(kind)) {
+      if (!img[id]) img[id] = loadOne(DWR.AncientMagicMotion.file(id), group);
     }
   }
 
@@ -87,6 +97,7 @@ DWR.Assets = (function () {
               if (!img[id]) img[id] = loadOne(DWR.CityMotion.file(id), group);
             }
           }
+          if (DWR.AncientMagicMotion.has(kind)) preloadAncientMotion(kind, group);
           preloadEnemyMotion(enemy, group);
           if (!enemy.spritePoses || img[kind]) continue;
           img[kind] = loadOne(kind + "-poses.png", group);
@@ -105,7 +116,10 @@ DWR.Assets = (function () {
     if (started) return;
     started = true;
     for (const s of SPRITES) img[s] = loadOne(s + ".png");
-    walk.warrior = loadOne("warrior-walk.png");
+    for (const [id, actions] of Object.entries(HERO_ATLASES)) {
+      img[id] = loadOne(portraitFile(id));
+      for (const action of actions) img[id + "-" + action] = loadOne(id + "-v2-" + action + ".webp");
+    }
     for (const id of Object.keys(DWR.CONFIG.skills)) icons[id] = loadOne(iconFile(id));
     for (const [id, effect] of Object.entries(DWR.CONFIG.effects)) {
       if (effect.icon) statusIcons[id] = loadOne(effect.icon);
@@ -117,6 +131,10 @@ DWR.Assets = (function () {
     const rooms = DWR.CONFIG.rooms.filter((room, index) => !deferredRooms.has(index));
     const enemies = new Set(rooms.flatMap(room => room.enemies));
     for (const [kind, enemy] of Object.entries(DWR.CONFIG.enemies)) {
+      if (DWR.AncientMagicMotion.has(kind)) {
+        if (enemies.has(kind)) preloadAncientMotion(kind);
+        continue;
+      }
       if (enemies.has(kind)) preloadEnemyMotion(enemy);
       if (enemy.spritePoses || enemy.motion || enemy.rift || enemy.city) continue;
       img[kind] = loadOne(kind + ".png");
@@ -133,6 +151,7 @@ DWR.Assets = (function () {
   return {
     img, frames, enemyLayers, icons, statusIcons, walk, falls, assetUrl, roomUrl, preload, preloadLocation,
     iconUrl: id => assetUrl(iconFile(id)),
+    portraitUrl: id => assetUrl(portraitFile(id)),
     get ready() { return ready; },
     onReady(cb, location) {
       const extra = preloadLocation(location);

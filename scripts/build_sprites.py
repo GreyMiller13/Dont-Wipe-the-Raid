@@ -6,9 +6,14 @@
 import json
 import math
 import os
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance
+
+from build_priest_v2 import save_priest_v2
+from build_warrior_v2 import save_warrior_v2
+from build_ranger_v2 import save_ranger_v2
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPR = os.path.join(ROOT, "prototype", "assets", "sprites")
@@ -989,6 +994,10 @@ for room, light in [(8, 0.91), (9, 0.83), (10, 0.74), (11, 0.86), (12, 0.87)]:
     fn = f"room{room}.jpg"
     im.save(os.path.join(OUT, fn), quality=89)
     manifest["bgs"][str(room)] = fn
+
+save_priest_v2(Path(SPR), Path(OUT))
+save_warrior_v2(Path(SPR), Path(OUT))
+save_ranger_v2(Path(SPR), Path(OUT))
 
 with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8") as fp:
     json.dump(manifest, fp, ensure_ascii=False, indent=1)

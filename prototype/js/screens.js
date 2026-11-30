@@ -722,7 +722,7 @@ DWR.Screens = (function () {
             <div class="scr-party-roster">
               ${DWR.CONFIG.heroOrder.map(id => `
                 <div class="scr-hero">
-                  <div class="scr-portrait"><img src="assets/out/${id}.png" alt=""></div>
+                  <div class="scr-portrait"><img src="${DWR.Assets.portraitUrl(id)}" alt=""></div>
                   <div><strong>${DWR.CONFIG.heroes[id].name}</strong><span>${roles[id]}</span></div>
                 </div>`).join("")}
             </div>
@@ -772,6 +772,11 @@ DWR.Screens = (function () {
     firebolt: "Огненный болт", bite: "Укус", claw: "Удар когтями", clawWave: "Волна от удара когтями",
     axe: "Удар топором", smash: "Удар по земле", hammer: "Удар молотом", stunStrike: "Оглушающий удар молотом",
     swampMark: "Печать могилы", swampVolley: "Погребальный залп", swampReflect: "Отражённый урон", swampSmash: "Сокрушающий удар",
+    dryadSpore: "Бросок спор", dryadPoison: "Отравление спорами", dryadVines: "Опутывающие лианы",
+    sealBeam: "Некротический луч смотрителя", sealDeathBurst: "Взрыв смотрителя", sentinelFist: "Удар кулаком",
+    sentinelDischarge: "Разряд при пробитии брони", sentinelBreath: "Огненное дыхание дозорного",
+    silverSentinelSword: "Удар руническим мечом", silverSentinelBeam: "Энергетический луч",
+    silverSentinelDischarge: "Разряд при пробитии брони",
     riftBoulder: "Бросок валуна", riftFireball: "Огненный шар элементаля",
     dragonPaw: "Удар лапой", dragonBreath: "Огненное дыхание"
   };
@@ -896,7 +901,7 @@ DWR.Screens = (function () {
     const room = DWR.CONFIG.rooms.find(room => room.id === roomId) ?? { id: roomId };
     const roster = party.map(({ id, hp, maxHp, alive }) => `
       <div class="scr-result-hero${alive ? "" : " scr-result-fallen"}">
-        <div class="scr-portrait"><img src="assets/out/${id}.png" alt=""></div>
+        <div class="scr-portrait"><img src="${DWR.Assets.portraitUrl(id)}" alt=""></div>
         <div><strong>${DWR.CONFIG.heroes[id].name}</strong><span>${alive ? Math.ceil(hp) + " / " + maxHp + " ОЗ" : "Пал в бою"}</span></div>
       </div>`).join("");
     el.innerHTML = `
