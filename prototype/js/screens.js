@@ -19,7 +19,7 @@ DWR.Screens = (function () {
 
   const menuButton = (id, label, attrs = "") => `
     <button id="scr-btn-${id}" class="btn" ${attrs}>
-      ${id === "stats" || id === "news" ? `<span class="scr-menu-icon scr-menu-${id}-icon" aria-hidden="true"></span>`
+      ${["stats", "news", "feedback"].includes(id) ? `<span class="scr-menu-icon scr-menu-${id}-icon" aria-hidden="true"></span>`
         : `<img src="${DWR.Assets.assetUrl("menu-" + id + ".png")}" alt="">`}${label}
     </button>`;
 
@@ -34,14 +34,20 @@ DWR.Screens = (function () {
       <main class="scr-cover">
         <div class="scr-cover-copy">
           <h1 class="scr-title"><span>Don't Wipe</span> <span>the Raid</span></h1>
-          <p class="scr-intro">Спустись во тьму. Сокруши тех, кто ждёт внизу.</p>
-          <div class="scr-menu-buttons">
+          <p class="scr-intro">Веди отряд в бой. Вернись с победой. И снова в рейд.</p>
+          <div class="scr-menu-actions">
             ${started ? menuButton("continue", "Продолжить") : ""}
             ${menuButton("new", "Новая игра", started ? 'aria-haspopup="dialog"' : "")}
-            ${started ? "" : menuButton("continue", "Продолжить", "disabled")}
+          </div>
+        </div>
+        <div class="scr-menu-footer">
+          <div class="scr-menu-utilities">
             ${started ? menuButton("stats", "Статистика", 'aria-haspopup="dialog" aria-controls="scr-raid-stats"') : ""}
             ${menuButton("settings", "Настройки", 'aria-haspopup="dialog"')}
+          </div>
+          <div class="scr-menu-utilities">
             ${menuButton("news", "Что нового", 'aria-controls="screen-news"')}
+            ${menuButton("feedback", "Оставить отзыв", 'aria-haspopup="dialog" aria-controls="scr-feedback"')}
             ${menuButton("exit", "Выйти", 'aria-haspopup="dialog" aria-controls="scr-confirm-exit"')}
           </div>
         </div>
@@ -49,8 +55,12 @@ DWR.Screens = (function () {
       ${settingsDialog()}
       ${skillHotkeysDialog()}
       ${musicCreditsDialog()}
+      ${feedbackDialog()}
       ${exitDialog()}
       ${started ? newGameDialog() + raidStatsDialog() : ""}`;
+
+    const coverArt = document.getElementById("menu-cover-preload");
+    if (coverArt) el.querySelector(".scr-cover").style.setProperty("--scr-cover-art", `url("${coverArt.href}")`);
 
     const continueGame = () => {
       if (hasPrologue && S.data.prologuePending) DWR.showScreen("prologue");
@@ -84,6 +94,9 @@ DWR.Screens = (function () {
     } else newButton.addEventListener("click", startNew);
     el.querySelector("#scr-btn-news").addEventListener("click", () => DWR.showScreen("news"));
     bindSettings(el);
+    const feedback = el.querySelector("#scr-feedback");
+    bindDialog(el.querySelector("#scr-btn-feedback"), feedback);
+    feedback.querySelector("#scr-btn-feedback-open").addEventListener("click", () => feedback.close());
     bindExit(el);
   }
 
@@ -273,6 +286,24 @@ DWR.Screens = (function () {
           <footer class="scr-dialog-footer scr-confirm-actions">
             <button id="scr-btn-confirm-no" class="btn" autofocus>Отмена</button>
             <button id="scr-btn-confirm-yes" class="btn btn-gold" type="button">Начать заново</button>
+          </footer>
+        </form>
+      </dialog>`;
+  }
+
+  function feedbackDialog() {
+    return `
+      <dialog class="scr-dialog" id="scr-feedback" aria-labelledby="scr-feedback-title" aria-describedby="scr-feedback-description">
+        <form method="dialog">
+          <header class="scr-dialog-header">
+            <h2 class="scr-h2" id="scr-feedback-title">Оставить отзыв</h2>
+            <button class="btn scr-dialog-close" aria-label="Закрыть окно отзыва"></button>
+          </header>
+          <p class="scr-confirm-description" id="scr-feedback-description">Поделитесь впечатлениями об игре. Опрос откроется в новой вкладке.</p>
+          <footer class="scr-dialog-footer scr-confirm-actions">
+            <button class="btn" autofocus>Отмена</button>
+            <a id="scr-btn-feedback-open" class="btn btn-gold" href="https://forms.gle/oQGVLpw3C9i8bax58"
+              target="_blank" rel="noopener">Перейти к опросу</a>
           </footer>
         </form>
       </dialog>`;

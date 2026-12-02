@@ -73,6 +73,7 @@ window.DWR = window.DWR || {};
   DWR.Audio.init(DWR.State.data.settings);
   fit();
   DWR.showScreen("menu");
+  document.getElementById("menu-startup")?.remove();
   requestAnimationFrame(loop);
 
   const cover = new Image();
