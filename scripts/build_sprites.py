@@ -948,8 +948,11 @@ def slice_items():
     fn = os.path.join(SPR, "coin-v1.jpg")
     if os.path.exists(fn):
         rgba = cutout(np.asarray(Image.open(fn).convert("RGB")))
-        Image.fromarray(rgba, "RGBA").save(os.path.join(OUT, "coin.png"))
-        print(f"coin: {rgba.shape[1]}x{rgba.shape[0]}")
+        coin = Image.fromarray(rgba, "RGBA")
+        # Монета отображается до 60 px в интерфейсе и 40 px на поле боя.
+        coin.thumbnail((96, 96), Image.Resampling.LANCZOS)
+        coin.save(os.path.join(OUT, "coin.png"), optimize=True)
+        print(f"coin: {coin.width}x{coin.height}")
 
 
 slice_items()

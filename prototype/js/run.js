@@ -166,6 +166,7 @@ DWR.Run = (function () {
       location, treasureOnly, seq, roomIdx: 0,
       battleSpeed: 1, maxSpeed,
       phase: "fadein", phaseT: 0,          // fadein | room | fadeout | wipeDelay
+      nextRoomReady: false,
       items: [], floaters: [], auras: [], explosions: [], beams: [], meleeImpacts: [], deaths: new Map(), landingLoot: new Set(),
       runCoins: 0, runRunes: 0, baseEnemyLoot: 0, coinBonusCarry: 0, tempPanel,
       chestOpened: false, chestRect: { x: 532, y: FLOOR - 132, w: 170, h: 132 },
@@ -258,6 +259,7 @@ DWR.Run = (function () {
 
   function loadRoom(i) {
     R.roomIdx = i;
+    R.nextRoomReady = false;
     R.phase = "fadein"; R.phaseT = 0; R.items = []; R.explosions = [];
     R.deaths.clear();
     R.landingLoot.clear();
@@ -334,7 +336,7 @@ DWR.Run = (function () {
   const EXPLOSION_SECONDS = 0.52;
 
   function update(dt) {
-    if (R.menu) return;
+    if (R.menu || waitingForRoom()) return;
     R.time += dt;
     // визуальные таймеры
     for (const [u, t] of R.flash) if (t > 0) R.flash.set(u, t - dt);
@@ -369,6 +371,9 @@ DWR.Run = (function () {
       R.phaseT += dt;
       if (R.phaseT >= DWR.CONFIG.fadeSec) {
         R.phase = "room";
+        const next = R.seq[R.roomIdx + 1];
+        // Запрашиваем только соседнюю комнату. При сбое переход повторит загрузку.
+        if (next !== undefined) DWR.Assets.preloadRoom(next, { priority: "low" }).catch(() => {});
         if (curRoom().boss && DWR.Sim.inBattle(R.sim)) DWR.State.reachRaidBoss();
         recordEncounters();
       }
@@ -386,7 +391,7 @@ DWR.Run = (function () {
           finalize(DWR.State.locationCleared(R.location) ? "win" : "explored");
           return;
         }
-        loadRoom(R.roomIdx + 1);
+        if (R.nextRoomReady) loadRoom(R.roomIdx + 1);
       }
       return;
     }
@@ -805,6 +810,15 @@ DWR.Run = (function () {
     DWR.Audio.play("door");
     // перед уходом: неподнятое остаётся лежать (пропадёт с комнатой)
     R.phase = "fadeout"; R.phaseT = 0;
+    const raid = R, next = raid.seq[raid.roomIdx + 1];
+    if (next !== undefined) {
+      DWR.Assets.preloadRoom(next).then(() => { raid.nextRoomReady = true; }, () => {
+        if (R !== raid) return;
+        R.phase = "room";
+        toast("Комната не загрузилась. Нажмите «В бой» ещё раз");
+        updateCursor(DWR.Input.x, DWR.Input.y);
+      });
+    }
     updateCursor(DWR.Input.x, DWR.Input.y);
   }
   function openChest() {
@@ -909,7 +923,8 @@ DWR.Run = (function () {
       const battle = DWR.Sim.inBattle(R.sim);
       const warrior = R.sim.heroes.warrior;
       const storyLoot = R.items.find(isStoryLoot);
-      const status = R.phase === "fadeout" ? "Переход между комнатами"
+      const status = waitingForRoom() ? "Загрузка комнаты…"
+        : R.phase === "fadeout" ? "Переход между комнатами"
         : hasEscapingBoss() ? "Лич открывает портал"
         : R.sim.fusion?.delay > 0 || R.sim.enemies.some(enemy => enemy.rift?.motion?.name === "merge") ? "Слияние стихий"
         : !battle && hasFrozenHero() ? "Герой оттаивает"
@@ -2601,9 +2616,14 @@ DWR.Run = (function () {
       (DWR.Sim.inBattle(R.sim) || hasEscapingBoss()) ? R.battleSpeed : 1;
   }
 
+  function waitingForRoom() {
+    return R.phase === "fadeout" && R.phaseT >= DWR.CONFIG.fadeSec &&
+      R.roomIdx + 1 < R.seq.length && !R.nextRoomReady;
+  }
+
   function frame(dt, elapsed = dt) {
     if (!R) return;
-    if (R.phase !== "wipeDelay" && !R.sim.over && !R.menu && !document.hidden) DWR.State.advanceRaidTime(elapsed);
+    if (R.phase !== "wipeDelay" && !waitingForRoom() && !R.sim.over && !R.menu && !document.hidden) DWR.State.advanceRaidTime(elapsed);
     if (!DWR.Run._frameCtx)
       DWR.Run._frameCtx = document.getElementById("game-canvas").getContext("2d");
     const ctx = DWR.Run._frameCtx;

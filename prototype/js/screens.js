@@ -17,10 +17,11 @@ DWR.Screens = (function () {
     "Твоя задача — вести отряд в бой и вовремя решать, когда пора отступить. Доверь героям применение навыков в авторежиме или командуй сам. " +
     "Когда вернёшься, я выслушаю твой отчёт. Что в нём будет, зависит от тебя. Удачи в рейде!";
 
-  const menuButton = (id, label, attrs = "") => `
+  const menuIconUrl = id => DWR.Assets.assetUrl("menu-" + id + ".png");
+  const menuButton = (id, label, attrs = "", priority = "auto") => `
     <button id="scr-btn-${id}" class="btn" ${attrs}>
       ${["stats", "news", "feedback"].includes(id) ? `<span class="scr-menu-icon scr-menu-${id}-icon" aria-hidden="true"></span>`
-        : `<img src="${DWR.Assets.assetUrl("menu-" + id + ".png")}" alt="">`}${label}
+        : `<img fetchpriority="${priority}" src="${menuIconUrl(id)}" alt="">`}${label}
     </button>`;
 
   // ---------- Экран: главное меню ----------
@@ -77,11 +78,7 @@ DWR.Screens = (function () {
     };
 
     const newButton = el.querySelector("#scr-btn-new");
-    if (hasPrologue) {
-      if (!started || S.data.prologuePending) preloadPrologue();
-      else if (hasWelcome && S.data.welcomePending) preloadWelcome();
-      if (started) newButton.addEventListener("click", preloadPrologue);
-    }
+    if (hasPrologue && started) newButton.addEventListener("click", () => preloadPrologue("low"));
     if (started) {
       el.querySelector("#scr-btn-continue").addEventListener("click", continueGame);
       bindDialog(el.querySelector("#scr-btn-stats"), el.querySelector("#scr-raid-stats"));
@@ -100,11 +97,23 @@ DWR.Screens = (function () {
     bindExit(el);
   }
 
-  function preloadWelcome() {
+  function preloadNextScreen() {
+    if (DWR.currentScreen() !== "menu") return;
+    const hasPrologue = Boolean(document.getElementById("screen-prologue"));
+    if (hasPrologue && (!S.data.started || S.data.prologuePending)) {
+      preloadPrologue("low");
+    } else if (hasPrologue && S.data.welcomePending && document.getElementById("screen-welcome")) {
+      preloadWelcome("low");
+    } else {
+      preloadPreparation();
+    }
+  }
+
+  function preloadWelcome(priority = "high") {
     if (!welcomeImage) {
       const image = new Image(1280, 720);
       image.alt = welcomeText;
-      image.fetchPriority = "high";
+      image.fetchPriority = priority;
       image.addEventListener("error", () => {
         welcomeImage = null;
         if (!image.isConnected) return;
@@ -119,11 +128,11 @@ DWR.Screens = (function () {
     return welcomeImage;
   }
 
-  function preloadPrologue() {
+  function preloadPrologue(priority = "high") {
     if (!prologueImage) {
       const image = new Image(1600, 1075);
       image.alt = "У доски заданий перед гильдией воин замечает объявление о награде за Лича. К нему подходят лучник и жрица. Жрица первой входит в гильдию, за ней идут лучник и воин.";
-      image.fetchPriority = "high";
+      image.fetchPriority = priority;
       image.addEventListener("error", () => { prologueImage = null; }, { once: true });
       image.src = "assets/backgrounds/guild-prologue.webp?v=7";
       prologueImage = image;
@@ -147,11 +156,13 @@ DWR.Screens = (function () {
   }
 
   function renderWelcome() {
-    renderIllustratedScreen("welcome", "Приветствие главы гильдии", preloadWelcome(), "Начать приключение", () => {
+    const image = preloadWelcome();
+    renderIllustratedScreen("welcome", "Приветствие главы гильдии", image, "Начать приключение", () => {
       S.data.welcomePending = false;
       S.save();
       returnToPreparation();
     });
+    afterImage(image, "welcome", preloadPreparation);
   }
 
   function renderPrologue() {
@@ -163,8 +174,13 @@ DWR.Screens = (function () {
       if (welcomeNext) DWR.showScreen("welcome");
       else returnToPreparation();
     });
-    // Приветствие подгружается сразу после комикса.
-    if (welcomeNext) image.decode().then(preloadWelcome, preloadWelcome);
+    afterImage(image, "prologue", welcomeNext ? () => preloadWelcome("low") : preloadPreparation);
+  }
+
+  function afterImage(image, screen, action) {
+    image.decode().catch(() => {}).then(() => {
+      if (DWR.currentScreen() === screen) action();
+    });
   }
 
   function renderLichBook() {
@@ -226,7 +242,7 @@ DWR.Screens = (function () {
   function raidStatsDialog() {
     const stats = S.data.raidStats;
     const metric = (title, value, icon = "") => `
-      <div><dt>${icon ? `<img src="assets/out/${icon}.png" alt="">` : ""}${title}</dt><dd>${value}</dd></div>`;
+      <div><dt>${icon ? `<img src="${DWR.Assets.assetUrl(icon + ".png")}" alt="">` : ""}${title}</dt><dd>${value}</dd></div>`;
     const count = (title, value) => metric(title, raidNumbers.format(value));
     const locations = Object.entries(DWR.CONFIG.locations).filter(([id, location]) =>
       location.rooms.length && S.locationUnlocked(id));
@@ -747,7 +763,7 @@ DWR.Screens = (function () {
     const art = hasDiary ? "demo-camp.webp" : "camp-before-diary.webp";
     el.innerHTML = `
       <main class="scr-campsite" aria-label="Привал">
-        <img class="scr-campsite-art" src="assets/backgrounds/${art}" alt="${hasDiary ? "Жрица держит раскрытый дневник у костра." : "Герои отдыхают у костра."}">
+        <img class="scr-campsite-art" fetchpriority="high" src="assets/backgrounds/${art}" alt="${hasDiary ? "Жрица держит раскрытый дневник у костра." : "Герои отдыхают у костра."}">
         <button type="button" class="btn" id="scr-camp-back">К подготовке</button>
         ${hasDiary ? `<div class="scr-lich-diary-hotspot">
           <button class="scr-lich-diary-trigger" type="button" aria-haspopup="dialog" aria-controls="scr-lich-diary" aria-label="Открыть дневник лича"></button>
@@ -769,24 +785,66 @@ DWR.Screens = (function () {
     back.focus();
   }
 
-  function renderLocation(direction = 0) {
-    const el = document.getElementById("screen-location");
-    if (!el) return;
-    const locations = DWR.CONFIG.locations;
-    const unlocked = Object.keys(locations).filter(S.locationUnlocked);
-    const id = unlocked.includes(selectedLocation) ? selectedLocation
-      : unlocked.find(id => !S.locationCleared(id)) ?? unlocked.at(-1);
-    selectedLocation = id;
-    const location = locations[id];
-    const index = unlocked.indexOf(id);
-    const left = index > 0, right = index + 1 < unlocked.length;
-    const treasure = S.treasureAvailable(id);
-    const room = DWR.CONFIG.rooms[location.rooms[0]];
-    const cleared = S.locationCleared(id);
+  const preparationActions = [
+    ["upgrade", "Прокачка"], ["camp", "Привал", 'aria-controls="screen-camp"'],
+    ["panel", "Панель навыков"], ["bestiary", "Бестиарий"]
+  ];
+  const unlockedLocations = () => Object.keys(DWR.CONFIG.locations).filter(S.locationUnlocked);
+  const nextLocation = unlocked => unlocked.find(id => !S.locationCleared(id)) ?? unlocked.at(-1);
+
+  function preparationView(id) {
+    const assets = DWR.Assets;
     const stats = S.stats(), panel = S.data.panel;
     const potions = S.hasSkill("potion") && panel.includes("potion") ? stats.potionStock : 0;
     const bombs = panel.includes("bomb") ? S.bombStock(stats) : 0;
     const noiseBombs = panel.includes("noiseBomb") ? S.bombStock(stats, "noiseBomb") : 0;
+    const roomIndex = DWR.CONFIG.locations[id].rooms[0];
+    return {
+      roomIndex,
+      art: assets.roomUrl(DWR.CONFIG.rooms[roomIndex]),
+      coin: assets.assetUrl("coin.png"),
+      rune: assets.assetUrl("rune.png"),
+      supplies: [
+        { id: "potion", name: "Зелья", value: potions, attrs: ' class="scr-camp-potions"' },
+        { id: "bomb", name: "Бомбы", value: bombs },
+        { id: "noiseBomb", name: "Шумовые бомбы", value: noiseBombs }
+      ].filter(item => item.value > 0).map(item => ({ ...item, url: assets.iconUrl(item.id) })),
+      party: DWR.CONFIG.heroOrder.map(id => ({ id, portrait: assets.portraitUrl(id) }))
+    };
+  }
+
+  function preloadPreparation() {
+    const screen = DWR.currentScreen();
+    const { roomIndex, art, coin, rune, supplies, party } = preparationView(nextLocation(unlockedLocations()));
+    const urls = [art, coin, rune, ...supplies.map(item => item.url), ...party.map(hero => hero.portrait),
+      ...preparationActions.map(([id]) => menuIconUrl(id))];
+    const images = urls.map(url => {
+      const image = new Image();
+      image.fetchPriority = "low";
+      image.src = url;
+      return image;
+    });
+    imagesReady(images).then(() => {
+      if (DWR.currentScreen() === screen) DWR.Assets.preloadRoom(roomIndex, { priority: "low" }).catch(() => {});
+    });
+  }
+
+  function imagesReady(images) {
+    return Promise.all(Array.from(images, image => image.decode().catch(() => {})));
+  }
+
+  function renderLocation(direction = 0) {
+    const el = document.getElementById("screen-location");
+    if (!el) return;
+    const unlocked = unlockedLocations();
+    const id = unlocked.includes(selectedLocation) ? selectedLocation : nextLocation(unlocked);
+    selectedLocation = id;
+    const location = DWR.CONFIG.locations[id];
+    const index = unlocked.indexOf(id);
+    const left = index > 0, right = index + 1 < unlocked.length;
+    const treasure = S.treasureAvailable(id);
+    const cleared = S.locationCleared(id);
+    const { roomIndex, art, coin, rune, supplies, party } = preparationView(id);
     const arrow = (side, label, enabled) => `
       <button class="btn scr-carousel-arrow scr-carousel-${side}" aria-label="${label}" ${enabled ? "" : "disabled"}>
         <span aria-hidden="true"></span>
@@ -796,18 +854,16 @@ DWR.Screens = (function () {
         <header class="scr-statusbar">
           <h2 class="scr-h2">Подготовка к рейду</h2>
           <div class="scr-status-info">
-            <span><img src="assets/out/coin.png" alt=""> <b>${S.data.coins}</b> монет</span>
-            <span class="scr-camp-runes" title="Руны навыков"><img src="assets/out/rune.png" alt="">Руны <b>${S.data.runes}</b></span>
-            ${potions > 0 ? `<span class="scr-camp-potions"><img src="${DWR.Assets.iconUrl("potion")}" alt="">Зелья <b>${potions}</b></span>` : ""}
-            ${bombs > 0 ? `<span><img src="${DWR.Assets.iconUrl("bomb")}" alt="">Бомбы <b>${bombs}</b></span>` : ""}
-            ${noiseBombs > 0 ? `<span><img src="${DWR.Assets.iconUrl("noiseBomb")}" alt="">Шумовые бомбы <b>${noiseBombs}</b></span>` : ""}
+            <span><img fetchpriority="high" src="${coin}" alt=""> <b>${S.data.coins}</b> монет</span>
+            <span class="scr-camp-runes" title="Руны навыков"><img fetchpriority="high" src="${rune}" alt="">Руны <b>${S.data.runes}</b></span>
+            ${supplies.map(({ name, value, attrs = "", url }) => `<span${attrs}><img fetchpriority="high" src="${url}" alt="">${name} <b>${value}</b></span>`).join("")}
             <button id="scr-btn-menu" class="btn">Меню</button>
           </div>
         </header>
         <div class="scr-raid-grid">
           <section class="scr-carousel" aria-label="Выбор локации">
             <div class="scr-card-location">
-              <img class="scr-carousel-art${direction ? " scr-art-enter" : ""}" src="${DWR.Assets.roomUrl(room)}" alt="">
+              <img class="scr-carousel-art${direction ? " scr-art-enter" : ""}" fetchpriority="high" src="${art}" alt="">
               <div class="scr-carousel-info">
                 <h3>${location.name}</h3>
                 <p class="scr-location-meta${cleared ? " scr-location-cleared" : ""}">${cleared ? "Пройдена" : "Не пройдена"}</p>
@@ -815,6 +871,7 @@ DWR.Screens = (function () {
                   <button class="btn btn-gold" id="scr-btn-fight">В бой</button>
                   ${treasure ? '<button class="btn" id="scr-btn-treasure">Сокровищница</button>' : ""}
                 </div>
+                <p class="scr-raid-load-status" role="status" hidden></p>
               </div>
               ${arrow("prev", "Предыдущая локация", left)}
               ${arrow("next", "Следующая локация", right)}
@@ -822,17 +879,14 @@ DWR.Screens = (function () {
           </section>
           <section class="scr-party" aria-label="Герои и подготовка">
             <div class="scr-party-roster">
-              ${DWR.CONFIG.heroOrder.map(id => `
+              ${party.map(({ id, portrait }) => `
                 <div class="scr-hero">
-                  <div class="scr-portrait"><img src="${DWR.Assets.portraitUrl(id)}" alt=""></div>
+                  <div class="scr-portrait"><img fetchpriority="high" src="${portrait}" alt=""></div>
                   <div><strong>${DWR.CONFIG.heroes[id].name}</strong><span>${roles[id]}</span></div>
                 </div>`).join("")}
             </div>
             <div class="scr-party-actions">
-              ${menuButton("upgrade", "Прокачка")}
-              ${menuButton("camp", "Привал", 'aria-controls="screen-camp"')}
-              ${menuButton("panel", "Панель навыков")}
-              ${menuButton("bestiary", "Бестиарий")}
+              ${preparationActions.map(([id, label, attrs]) => menuButton(id, label, attrs, "high")).join("")}
             </div>
           </section>
         </div>
@@ -843,6 +897,7 @@ DWR.Screens = (function () {
     function select(step) {
       const target = unlocked[index + step];
       if (!target) return;
+      DWR.cancelPendingRun();
       selectedLocation = target;
       renderLocation(step);
       const button = el.querySelector(step > 0 ? ".scr-carousel-next" : ".scr-carousel-prev");
@@ -855,12 +910,44 @@ DWR.Screens = (function () {
       e.preventDefault();
       select(e.key === "ArrowLeft" ? -1 : 1);
     });
-    el.querySelector("#scr-btn-fight")?.addEventListener("click", () => DWR.startRun(id));
-    el.querySelector("#scr-btn-treasure")?.addEventListener("click", () => DWR.startRun(id, true));
+    const page = el.firstElementChild;
+    const isCurrent = () => page.isConnected && DWR.currentScreen() === "location";
+    const fight = page.querySelector("#scr-btn-fight");
+    const vault = page.querySelector("#scr-btn-treasure");
+    const status = page.querySelector(".scr-raid-load-status");
+    const buttons = [fight, vault].filter(Boolean);
+    async function start(button, treasureOnly) {
+      const label = button.textContent;
+      buttons.forEach(action => { action.disabled = true; });
+      button.textContent = "Загрузка…";
+      status.hidden = true;
+      try {
+        await DWR.startRun(id, treasureOnly);
+      } catch {
+        if (isCurrent()) {
+          status.hidden = false;
+          status.textContent = "Не удалось загрузить бой. Попробуйте ещё раз.";
+        }
+      } finally {
+        buttons.forEach(action => { action.disabled = false; });
+        button.textContent = label;
+      }
+    }
+    fight.addEventListener("click", () => start(fight, false));
+    vault?.addEventListener("click", () => start(vault, true));
     el.querySelector("#scr-btn-upgrade").addEventListener("click", () => DWR.showScreen("upgrade"));
     el.querySelector("#scr-btn-panel").addEventListener("click", () => DWR.showScreen("panel"));
     el.querySelector("#scr-btn-bestiary").addEventListener("click", () => DWR.showScreen("bestiary"));
-    DWR.Assets.preloadLocation(id);
+
+    // Даём игроку открыть соседний экран или пролистать карточку до начала боевой загрузки.
+    imagesReady(page.querySelectorAll("img")).then(() => {
+      if (!isCurrent()) return;
+      setTimeout(() => {
+        if (!isCurrent() || fight.disabled) return;
+        DWR.Assets.preloadRoom(roomIndex, { priority: "low" }).catch(() => {});
+        DWR.Upgrade.preloadBackground();
+      }, 250);
+    });
   }
 
   // ---------- Экран: итоги забега ----------
@@ -1020,8 +1107,8 @@ DWR.Screens = (function () {
             <progress id="raid-progress" value="${roomsCleared}" max="${roomsTotal}"></progress>
           </div>` : ""}
           <div class="scr-results-rewards">
-            <div><img src="assets/out/coin.png" alt=""><span><b>${coins}</b>Монеты</span></div>
-            <div class="scr-result-runes"><img src="assets/out/rune.png" alt=""><span><b>${runes}</b>Руны</span></div>
+            <div><img src="${DWR.Assets.assetUrl("coin.png")}" alt=""><span><b>${coins}</b>Монеты</span></div>
+            <div class="scr-result-runes"><img src="${DWR.Assets.assetUrl("rune.png")}" alt=""><span><b>${runes}</b>Руны</span></div>
             ${victoryTrophies > 0 ? `<small class="scr-result-trophies">«Трофеи победителя» +${raidNumbers.format(victoryTrophies)}</small>` : ""}
           </div>
           <div class="scr-result-roster" aria-label="Состояние отряда">${roster}</div>
@@ -1042,9 +1129,7 @@ DWR.Screens = (function () {
 
   // ---------- Публичный API ----------
   return {
-    waitForIntro() {
-      return (prologueImage ?? welcomeImage)?.decode().catch(() => {});
-    },
+    preloadNextScreen,
     redraw() {
       switch (DWR.currentScreen()) {
         case "menu": return renderMenu();

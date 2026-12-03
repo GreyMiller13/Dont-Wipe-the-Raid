@@ -277,7 +277,7 @@ DWR.Upgrade = (function () {
       const theme = COLORS[owner];
       const style = `${position};--branch:${theme.color};--branch-line:${theme.line}`;
       if (kind === "branch") {
-        const image = owner === "raid" ? '<img class="up-node-icon" src="assets/out/coin.png" alt="" draggable="false">'
+        const image = owner === "raid" ? `<img class="up-node-icon" src="${DWR.Assets.assetUrl("coin.png")}" alt="" draggable="false">`
           : `<span class="scr-portrait"><img src="${DWR.Assets.portraitUrl(owner)}" alt="" draggable="false"></span>`;
         return `<div class="up-vertex up-branch" style="${style}">${image}<h3 class="up-node-label">${name}</h3></div>`;
       }
@@ -298,7 +298,7 @@ DWR.Upgrade = (function () {
           ${node.tier === 2 ? '<span class="up-tier-mark" aria-hidden="true">II</span>' : ""}
           ${icon}${count > 0 ? `<small aria-hidden="true">${count}/${node.max}</small>` : ""}
           ${vertex.locked ? '<span class="up-lock" aria-hidden="true"></span>' : ""}
-          ${buyable ? `<img class="up-currency-badge" src="assets/out/${rune ? "rune" : "coin"}.png" alt="" draggable="false">` : ""}</button>`;
+          ${buyable ? `<img class="up-currency-badge" src="${DWR.Assets.assetUrl(rune ? "rune.png" : "coin.png")}" alt="" draggable="false">` : ""}</button>`;
     }).join("");
   }
 
@@ -323,7 +323,7 @@ DWR.Upgrade = (function () {
       const label = buyable ? (pinned ? (rune ? "Открыть" : "Купить") : "Закрепите навык")
         : rune ? "Нужна руна" : "Не хватает монет";
       action = `<button class="btn btn-gold up-buy"${pinned && buyable ? "" : " disabled"}>${label}
-        <span><img src="assets/out/${rune ? "rune" : "coin"}.png" alt="${rune ? "Руны навыков" : "Монеты"}">${price.toLocaleString("ru-RU")}</span></button>`;
+        <span><img src="${DWR.Assets.assetUrl(rune ? "rune.png" : "coin.png")}" alt="${rune ? "Руны навыков" : "Монеты"}">${price.toLocaleString("ru-RU")}</span></button>`;
     }
     const upcoming = skill.children.filter(child => child.locked).map(child => S.nodeDef(child.id));
     const nextRank = Math.min(...upcoming.map(child => child.requiresLevel));
@@ -535,8 +535,8 @@ DWR.Upgrade = (function () {
           </div>
           <div class="up-header-right">
             <div class="up-wallet" role="group" aria-label="Баланс">
-              <span class="up-balance"><img src="assets/out/coin.png" alt=""> <b>${S.data.coins}</b> монет</span>
-              <span class="up-balance up-balance-runes" title="Руны открывают активные навыки. Их можно получить из сундуков или купить в ветке «Рейд»"><img src="assets/out/rune.png" alt="">Руны <b>${S.data.runes}</b></span>
+              <span class="up-balance"><img src="${DWR.Assets.assetUrl("coin.png")}" alt=""> <b>${S.data.coins}</b> монет</span>
+              <span class="up-balance up-balance-runes" title="Руны открывают активные навыки. Их можно получить из сундуков или купить в ветке «Рейд»"><img src="${DWR.Assets.assetUrl("rune.png")}" alt="">Руны <b>${S.data.runes}</b></span>
             </div>
             <button type="button" class="btn up-reset" title="Сброс навыков" aria-label="Сброс навыков"
               aria-haspopup="dialog" aria-controls="up-reset-dialog">

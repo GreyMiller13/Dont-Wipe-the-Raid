@@ -7,6 +7,7 @@ window.DWR = window.DWR || {};
   let pendingRun = null;
   let lastTs = 0;
   const isRaidScreen = id => id === "game" || id === "lich-book";
+  DWR.cancelPendingRun = () => { pendingRun = null; };
 
   // Показ экрана: скрывает все .screen, включает нужный; 'game' — все скрыты, виден canvas.
   DWR.showScreen = function (id) {
@@ -27,17 +28,20 @@ window.DWR = window.DWR || {};
   };
   DWR.currentScreen = () => current;
 
-  // Старт забега (кнопка «В бой»); ждём готовности ассетов, реальную логику даёт run.js
-  DWR.startRun = function (location = "dungeon", treasureOnly = false) {
-    if (pendingRun || !DWR.CONFIG.locations[location]?.rooms.length || !DWR.State.locationUnlocked(location)) return;
+  DWR.startRun = async function (location = "dungeon", treasureOnly = false) {
+    const config = DWR.CONFIG.locations[location];
+    if (pendingRun || !config?.rooms.length || !DWR.State.locationUnlocked(location)) return;
     if (treasureOnly && !DWR.State.treasureAvailable(location)) return;
-    const go = () => {
-      if (pendingRun !== go) return;
+    const request = {};
+    pendingRun = request;
+    try {
+      await DWR.Assets.preloadRoom(treasureOnly ? config.treasure : config.rooms[0]);
+      if (pendingRun !== request) return;
       DWR.Run.start(location, treasureOnly);
       DWR.showScreen("game");
-    };
-    pendingRun = go;
-    DWR.Assets.onReady(go, location);
+    } finally {
+      if (pendingRun === request) pendingRun = null;
+    }
   };
 
   // Завершение забега — экран итогов (вызывает run.js)
@@ -81,11 +85,5 @@ window.DWR = window.DWR || {};
   const cover = new Image();
   cover.fetchPriority = "high";
   cover.src = document.getElementById("menu-cover-preload").href;
-  async function preloadAfterCover() {
-    // Фоновая загрузка игровых ресурсов начинается после загрузки первого экрана вступления.
-    await DWR.Screens.waitForIntro();
-    DWR.Upgrade.preloadBackground();
-    DWR.Assets.preload();
-  }
-  cover.decode().then(preloadAfterCover, preloadAfterCover);
+  cover.decode().catch(() => {}).then(() => DWR.Screens.preloadNextScreen());
 })();
