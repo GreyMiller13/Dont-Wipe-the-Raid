@@ -45,7 +45,8 @@ DWR.Run = (function () {
   const LOOT_ART = {
     coin: { size: 40, reach: 43, color: "#ffd07b" },
     potion: { size: 52, reach: 49, color: "#ff938a" },
-    "lich-book": { size: 94, height: 66, floorOffset: 12, reach: 53, color: "#ffd092" }
+    "lich-book": { size: 94, height: 66, floorOffset: 12, reach: 53, color: "#ffd092", prompt: "Открыть книгу лича" },
+    "rune-manuscript": { size: 96, height: 64, floorOffset: 8, reach: 54, color: "#ffe2a6", prompt: "Подобрать манускрипт" }
   };
   const lootFloorY = art => FLOOR + 2 + (art.floorOffset ?? 0);
   const POTION_PICKUP_DELAY = 0.24;
@@ -151,7 +152,7 @@ DWR.Run = (function () {
     const location = DWR.CONFIG.locations[id];
     if (treasureOnly) return [location.treasure];
     const seq = location.rooms.slice();
-    if (DWR.State.treasureUnopened(id)) seq.push(location.treasure);
+    if (DWR.State.treasureUnopened(id) || DWR.State.runeManuscriptAvailable(id)) seq.push(location.treasure);
     return seq;
   }
 
@@ -181,7 +182,7 @@ DWR.Run = (function () {
   function chestLocked() {
     return curRoom().chest && !R.chestOpened && !DWR.State.treasureAvailable(R.location);
   }
-  const isLichBook = item => item.type === "lich-book";
+  const isStoryLoot = item => Boolean(LOOT_ART[item.type].prompt);
   function locationLoot() { return DWR.CONFIG.locations[R.location].loot; }
   function hasFrozenHero() {
     return R.sim.heroOrder.some(id => {
@@ -234,7 +235,7 @@ DWR.Run = (function () {
       !R.sim.attacks.some(attack => attack.target.id && !attack.resolved &&
         (attack.target.alive || attack.kind === "riftFireball" || attack.kind === "dryadSpore")) &&
       !R.sim.tornadoes.some(tornado => !tornado.caster.id) &&
-      !R.items.some(isLichBook) &&
+      !R.items.some(isStoryLoot) &&
       (!curRoom().chest || R.chestOpened || chestLocked());
   }
 
@@ -422,10 +423,11 @@ DWR.Run = (function () {
         if (ev.boss) DWR.State.completeLocation(R.location);
       }
       if (ev.type === "bossEscaped") {
-        const firstSwampVictory = ev.unit.kind === "swampLich" && !DWR.State.locationCleared(R.location);
         DWR.State.completeLocation(R.location);
         dropLoot(ev.unit);
-        if (firstSwampVictory) spawnItem("lich-book", ev.unit.x + 112);
+        if (ev.unit.kind === "swampLich" && DWR.State.lichDiaryAvailable(R.location)) {
+          spawnItem("lich-book", ev.unit.x + 112);
+        }
         floater(ev.unit.x, FLOOR - ev.unit.h - 8, "Лич скрылся", ev.unit.def.escape.tint);
       }
       if (ev.type === "heroDead") {
@@ -541,7 +543,7 @@ DWR.Run = (function () {
   }
 
   const nearLoot = (p, it) => Math.hypot(it.x - p.x, it.y - p.y) <=
-    LOOT_ART[it.type].reach + (isLichBook(it) ? 0 : R.sim.stats.lootReach);
+    LOOT_ART[it.type].reach + (isStoryLoot(it) ? 0 : R.sim.stats.lootReach);
 
   function collectHoveredLoot() {
     const p = !R.aim && worldPoint(DWR.Input.x, DWR.Input.y);
@@ -677,12 +679,16 @@ DWR.Run = (function () {
     if (canAdvance() && nextTargetAt(x, y)) { goNextRoom(); return; }
     const p = worldPoint(x, y);
     if (p && curRoom().chest && !R.chestOpened && inRect(p.x, p.y, R.chestRect)) { openChest(); return; }
-    const book = p && R.items.find(item => isLichBook(item) && item.grounded && nearLoot(p, item));
-    if (book) {
-      R.items.splice(R.items.indexOf(book), 1);
-      DWR.Audio.play("chest", book.x);
-      DWR.showScreen("lich-book");
-    }
+    const item = p && R.items.find(it => isStoryLoot(it) && it.grounded && nearLoot(p, it));
+    if (!item) return;
+    const S = DWR.State;
+    const isDiary = item.type === "lich-book";
+    const take = isDiary ? S.takeLichDiary : S.takeRuneManuscript;
+    if (!take(R.location)) return;
+    R.items.splice(R.items.indexOf(item), 1);
+    DWR.Audio.play("chest", item.x);
+    if (isDiary) DWR.showScreen("lich-book");
+    else toast(S.data.lichDiaryFound ? "Манускрипт найден. Дневник Лича расшифрован" : "Манускрипт найден");
   }
 
   function useInstantSkill(id) {
@@ -803,15 +809,22 @@ DWR.Run = (function () {
   }
   function openChest() {
     if (chestLocked()) { toast("Сундук откроется после победы над боссом"); return; }
-    if (R.chestOpened || !DWR.State.openTreasure(R.location)) return;
+    if (R.chestOpened) return;
+    const S = DWR.State;
+    const manuscript = S.runeManuscriptAvailable(R.location);
+    const firstOpening = S.openTreasure(R.location);
+    if (!firstOpening && !manuscript) return;
     R.chestOpened = true;
-    R.runRunes++;
-    const L = DWR.CONFIG.loot;
     const x = R.chestRect.x + R.chestRect.w / 2;
     DWR.Audio.play("chest", x);
+    if (manuscript) {
+      R.items.push({ type: "rune-manuscript", x, y: R.chestRect.y + 44, vx: 260, vy: -235, grounded: false });
+    }
+    if (!firstOpening) return;
+    R.runRunes++;
     R.runeDrop = { x, y: R.chestRect.y + 29, since: R.time };
     floater(x, R.chestRect.y - 4, "+1 руна навыка", "#ddd3ff");
-    const coins = locationLoot()?.chest ?? L.coinPerChest;
+    const coins = locationLoot()?.chest ?? DWR.CONFIG.loot.coinPerChest;
     for (let left = coins; left > 0; left -= 6) spawnItem("coin", x, Math.min(6, left));
   }
   function skillNotice(id) {
@@ -895,6 +908,7 @@ DWR.Run = (function () {
     else {
       const battle = DWR.Sim.inBattle(R.sim);
       const warrior = R.sim.heroes.warrior;
+      const storyLoot = R.items.find(isStoryLoot);
       const status = R.phase === "fadeout" ? "Переход между комнатами"
         : hasEscapingBoss() ? "Лич открывает портал"
         : R.sim.fusion?.delay > 0 || R.sim.enemies.some(enemy => enemy.rift?.motion?.name === "merge") ? "Слияние стихий"
@@ -905,7 +919,7 @@ DWR.Run = (function () {
         : !battle && hasFinishingDeath() ? "Завершение боя"
         : !battle && warrior.alive && warrior.returnToFormation ? "Отряд перестраивается"
         : R.sim.tornadoes.some(tornado => !tornado.caster.id) && !battle ? "Огненный вихрь ещё действует"
-        : R.items.some(isLichBook) ? "Откройте книгу лича"
+        : storyLoot ? LOOT_ART[storyLoot.type].prompt
         : curRoom().chest ? (chestLocked() ? "Сундук заперт" : "Откройте сундук") : "Бой в комнате";
       text(ctx, status, 1221, 593, "14px", "#b0aaba", "right");
     }
@@ -934,7 +948,7 @@ DWR.Run = (function () {
 
   function drawChest(ctx) {
     const r = R.chestRect, x = r.x + r.w / 2;
-    shadow(ctx, x, r.w * 0.37);
+    standingShadow(ctx, x, r.w * 0.37, r.w * 0.44);
     const img = DWR.Assets.img["chest-v2"];
     if (img?.naturalWidth) {
       // Обе позы имеют общую опору на нижней границе кадра.
@@ -993,6 +1007,12 @@ DWR.Run = (function () {
   function shadow(ctx, x, w, y = FLOOR + 6, h = 10) {
     ctx.fillStyle = "rgba(0,0,0,0.35)";
     ctx.beginPath(); ctx.ellipse(x, y, w, h, 0, 0, 7); ctx.fill();
+  }
+
+  function standingShadow(ctx, x, radius, contactRadius) {
+    // На плитах сокровищницы тень примыкает к подошвам и обеим ножкам сундука.
+    if (curRoom().contactShadows) shadow(ctx, x, contactRadius, FLOOR + 1, 4);
+    else shadow(ctx, x, radius);
   }
 
   const showsBossName = e => e.boss && (e.def.spritePoses || e.def.motion || e.def.rift || e.def.dragon ||
@@ -1084,7 +1104,7 @@ DWR.Run = (function () {
       p.pose = "walk";
       p.poseT = progress;
     }
-    if (h.alive) shadow(ctx, h.x, 52);
+    if (h.alive) standingShadow(ctx, h.x, 52, 40);
     else if (curRoom().floorY !== undefined && p.poseT > 0.7) {
       ctx.save();
       ctx.globalAlpha *= (p.poseT - 0.7) / 0.3;
@@ -1749,8 +1769,8 @@ DWR.Run = (function () {
       const art = LOOT_ART[it.type];
       const { size, height = size, color } = art;
       const floorY = lootFloorY(art);
-      const bookOnFloor = isLichBook(it) && it.grounded;
-      if (bookOnFloor) shadow(ctx, it.x, size * 0.43, floorY - 5, 7);
+      const storyOnFloor = art.prompt && it.grounded;
+      if (storyOnFloor) shadow(ctx, it.x, size * 0.43, floorY - 5, 7);
       if (p && it.grounded && nearLoot(p, it)) {
         ctx.fillStyle = color + "32";
         ctx.beginPath(); ctx.ellipse(it.x, floorY, size * 0.54, 7, 0, 0, Math.PI * 2); ctx.fill();
@@ -1760,8 +1780,8 @@ DWR.Run = (function () {
         const image = DWR.Assets.img[it.type];
         if (image?.naturalWidth) ctx.drawImage(image, it.x - size / 2, it.y - height / 2, size, height);
       }
-      if (bookOnFloor) {
-        text(ctx, "Открыть книгу", it.x, it.y - height / 2 - 4, "600 16px", color, "center");
+      if (storyOnFloor) {
+        text(ctx, art.prompt, it.x, it.y - height / 2 - 4, "600 16px", color, "center");
       }
     }
     const rune = DWR.Assets.img.rune;

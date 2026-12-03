@@ -109,7 +109,7 @@ DWR.PanelEditor = (function () {
     const S = DWR.State;
     const data = S.data;
     const stats = S.stats();
-    const filledCount = data.panel.filter(Boolean).length;
+    const hasEquippedSkills = data.panel.some(Boolean);
     const stocks = { potion: stats.potionStock, bomb: S.bombStock(stats), noiseBomb: S.bombStock(stats, "noiseBomb") };
     const icon = id => `<img class="pe-skill-icon" src="${DWR.Assets.iconUrl(id)}" alt="" draggable="false">`;
 
@@ -155,8 +155,8 @@ DWR.PanelEditor = (function () {
         <div class="pe-layout">
           <section class="pe-loadout" aria-labelledby="pe-slots-title">
             <div class="pe-section-head">
-              <h3 id="pe-slots-title">Слоты панели <small aria-label="Занято ${filledCount} из ${data.panel.length}">${filledCount} / ${data.panel.length}</small></h3>
-              <button class="btn pe-clear" onclick="DWR.PanelEditor._clear()"${filledCount ? "" : " disabled"}>Очистить панель</button>
+              <h3 id="pe-slots-title">Слоты панели</h3>
+              <button class="btn pe-clear" onclick="DWR.PanelEditor._clear()"${hasEquippedSkills ? "" : " disabled"}>Очистить панель</button>
             </div>
             <div class="pe-slots" style="--slot-count:${data.panel.length}">${slots}</div>
             <p class="pe-hint">Перетащите карточку, чтобы поменять её место. Нажмите на занятый слот, чтобы освободить его.</p>

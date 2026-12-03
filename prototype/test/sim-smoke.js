@@ -209,21 +209,21 @@ check("Краг начинает бой с 720 брони", krag.armor === 720);
 stepFor(run, 14.95);
 check("Краг не кастует горн до 15-й секунды", !krag.furnaceCast);
 stepFor(run, 0.05);
-check("на 15-й секунде начинается каст с порогом в 300 урона", krag.furnaceCast?.remaining === 300);
+check("на 15-й секунде начинается каст с порогом в 350 урона", krag.furnaceCast?.remaining === 350);
 const tankAtForge = run.heroes.warrior;
 krag.atkT = 0;
 stepFor(run, 0.075);
 check("Краг продолжает обычную атаку во время каста",
   krag.furnaceCast && tankAtForge.hp === tankAtForge.maxHp - Math.round(krag.dmg) && !krag.attack.stunning);
 krag.atkT = 1e6;
-strikeFor(run, krag, 299);
+strikeFor(run, krag, 349);
 stepFor(run, 0.75);
-check("299 урона по броне оставляют единицу до прерывания",
-  krag.furnaceCast?.remaining === 1 && krag.hp === spec.hp && krag.armor === spec.armor - 299);
+check("349 урона по броне оставляют единицу до прерывания",
+  krag.furnaceCast?.remaining === 1 && krag.hp === spec.hp && krag.armor === spec.armor - 349);
 strikeFor(run, krag, 1);
 stepFor(run, 0.75);
-check("300 урона срывают каст без выпуска волны", !krag.furnaceCast && !run.groundWaves.length);
-strikeFor(run, krag, spec.armor - 300 + 40);
+check("350 урона срывают каст без выпуска волны", !krag.furnaceCast && !run.groundWaves.length);
+strikeFor(run, krag, krag.armor + 40);
 stepFor(run, 0.75);
 check("броня поглощает разбивший её удар и включает ярость",
   krag.armor === 0 && krag.hp === spec.hp && krag.effects.has("kragRage"));
@@ -249,13 +249,14 @@ check("по окончании каста возникает огненная в
 stepFor(run, 1.55);
 check("огненная волна поджигает всех живых героев", run.heroOrder.every(id => run.heroes[id].effects.has("burning")));
 stepFor(run, 5);
-check("горение снимает ровно 25% максимального здоровья за пять тиков",
-  run.heroOrder.every(id => near(run.heroes[id].hp, run.heroes[id].maxHp * 0.75)) && !S.hasHeroDamageEffect(run));
+check("горение снимает 31,25% максимального здоровья за пять тиков",
+  run.heroOrder.every(id => near(run.heroes[id].hp, run.heroes[id].maxHp * (1 - 0.3125))) && !S.hasHeroDamageEffect(run));
 const frozenPriest = run.heroes.priest;
+const hpBeforeFreeze = frozenPriest.hp;
 krag.furnaceT = 1e6;
 S.applyStatus(frozenPriest, "frozen");
 stepFor(run, 10);
-check("заморозка лича сохраняет десять тиков по 5%", near(frozenPriest.hp, frozenPriest.maxHp * 0.25) &&
+check("заморозка лича сохраняет десять тиков по 5%", near(frozenPriest.hp, hpBeforeFreeze - frozenPriest.maxHp * 0.5) &&
   !frozenPriest.effects.has("frozen") && run.fx.some(fx => fx.type === "thaw"));
 
 const beforeRandom = Math.random;
@@ -849,7 +850,7 @@ immuneKrag.furnaceT = 0;
 S.tick(run, 0);
 S.useGround(run, "noiseBomb", immuneKrag.x);
 stepFor(run, skills.noiseBomb.flight);
-check("Краг продолжает каст горна после шумовой бомбы", immuneKrag.furnaceCast?.remaining === 300 &&
+check("Краг продолжает каст горна после шумовой бомбы", immuneKrag.furnaceCast?.remaining === spec.furnace.interruptDamage &&
   !immuneKrag.effects.has("stunned") && !run.fx.some(effect => effect.type === "castInterrupted"));
 
 run = prepareForge(DWR.CONFIG.locations.wilds.rooms.at(-1));
@@ -1014,7 +1015,7 @@ S.applyStatus(protectedWarrior, "burning", 1, "krag");
 S.applyStatus(shelteredRanger, "burning", 1, "krag");
 stepFor(run, 1);
 check("Стойкость ветерана и Полевое укрытие снижают тики Выброса горна на 15%",
-  [protectedWarrior, shelteredRanger].every(hero => near(hero.hp, hero.maxHp * (1 - 0.05 * 0.85))));
+  [protectedWarrior, shelteredRanger].every(hero => near(hero.hp, hero.maxHp * (1 - 0.0625 * 0.85))));
 const rangerAfterWave = shelteredRanger.hp;
 S.applyStatus(shelteredRanger, "frozen", 1, "lich");
 stepFor(run, 1);
@@ -1045,10 +1046,35 @@ const barrierHp = barrierTarget.hp, recordedHeal = run.combatRoom.heroes.priest.
 S.applyStatus(barrierTarget, "burning", 1, "krag");
 stepFor(run, 1);
 check("щит поглощает урон без потери здоровья и без записи поглощения как лечения",
-  barrierTarget.hp === barrierHp && near(barrierTarget.effects.get("healBarrier")?.capacity, 24 - barrierTarget.maxHp * 0.05 * 0.85) &&
+  barrierTarget.hp === barrierHp && near(barrierTarget.effects.get("healBarrier")?.capacity, 24 - barrierTarget.maxHp * 0.0625 * 0.85) &&
   recordedHeal === run.combatRoom.heroes.priest.healing.heal);
 stepFor(run, 2);
 check("неизрасходованный щит исчезает по окончании действия", !barrierTarget.effects.has("healBarrier"));
+
+// --- Дневник Лича ---
+check("Привал убран из списка рейдовых локаций", !Object.hasOwn(DWR.CONFIG.locations, "demoPreview"));
+state.reset();
+check("В новой игре дневник отсутствует и не подбирается до победы в Мрачных топях",
+  state.data.lichDiaryFound === false && !state.lichDiaryAvailable("swamp") && !state.takeLichDiary("swamp"));
+state.completeLocation("swamp");
+state.load();
+check("Победа в Мрачных топях открывает Древнюю магию, а неподобранный дневник остаётся доступен",
+  state.locationUnlocked("ancientMagic") && !state.data.lichDiaryFound && state.lichDiaryAvailable("swamp"));
+state.completeLocation("ancientMagic");
+check("Манускрипт можно забрать из сокровищницы до получения дневника",
+  !state.takeLichDiary("ancientMagic") && state.openTreasure("ancientMagic") &&
+  state.takeRuneManuscript("ancientMagic") && !state.data.lichDiaryFound && state.data.lichDiaryDeciphered);
+check("Дневник подбирается в Мрачных топях после возвращения из Древней магии",
+  state.takeLichDiary("swamp") && !state.lichDiaryAvailable("swamp") && !state.takeLichDiary("swamp"));
+state.load();
+check("Подбор дневника и расшифровка сохраняются", state.data.lichDiaryFound && state.data.lichDiaryDeciphered);
+savedRaidState = JSON.stringify({ started: true, runes: 1, swampDone: true });
+state.load();
+check("Старое сохранение после Мрачных топей сохраняет доступ к дневнику",
+  state.data.lichDiaryFound && !state.data.lichDiaryDeciphered);
+savedRaidState = JSON.stringify({ started: true, runes: 1, swampDone: false });
+state.load();
+check("Старое сохранение до Мрачных топей не получает дневник", state.data.lichDiaryFound === false);
 
 // --- Разлом под горой ---
 state.reset();
@@ -1058,7 +1084,7 @@ const riftBossRoom = rift.rooms.at(-1);
 check("Разлом открывается после Кузни и содержит 12 боевых комнат и сокровищницу",
   !state.locationUnlocked("rift") && rift.rooms.length === 12 && DWR.CONFIG.rooms[rift.treasure].chest);
 state.completeLocation("forge");
-check("Привал закрыт до победы в Разломе", state.locationUnlocked("rift") && !state.locationUnlocked("demoPreview"));
+check("Разлом открывается после победы в Кузне", state.locationUnlocked("rift"));
 
 function forceRiftMove(run, enemy, move) {
   enemy.rift.cooldowns[move] = 0;
@@ -1102,8 +1128,8 @@ try {
     fired && stone.effects.has("riftStone") && near(stone.hp, stone.maxHp * 0.5) &&
     !run.combatRoom.heroes.priest.damage.fireball);
   stepFor(run, 5);
-  check("Каменная форма даёт пять тиков по 5% и возвращает уязвимость",
-    !stone.effects.has("riftStone") && near(stone.hp, stone.maxHp * 0.75));
+  check("Каменная форма даёт пять тиков по 7,5% и возвращает уязвимость",
+    !stone.effects.has("riftStone") && near(stone.hp, stone.maxHp * 0.875));
   stepFor(run, DWR.CONFIG.riftMotion.unstone);
   stone.hp = stone.maxHp * 0.49;
   S.tick(run, 0);
@@ -1135,6 +1161,8 @@ try {
 
   run = prepareForge(rift.rooms[1]);
   const fire = run.enemies[1], party = run.heroes;
+  check("Огненный элементаль начинает бой со 154 ОЗ и таймером первого ухода под землю в 3,4 секунды",
+    fire.hp === 154 && fire.maxHp === 154 && fire.rift.cooldowns.burrow === 3.4);
   fire.x = party.warrior.x + 106;
   party.priest.x = party.warrior.x - 100;
   forceRiftMove(run, fire, "fireball");
@@ -1147,11 +1175,13 @@ try {
   const oldX = fire.x;
   const woundedHp = fire.hp = Math.floor(fire.maxHp * 0.45);
   forceRiftMove(run, fire, "burrow");
-  stepFor(run, moves.burrow.windup + 0.55);
+  stepFor(run, moves.burrow.windup);
+  check("После ухода под землю элементаль получает перезарядку в 5 секунд", fire.rift.cooldowns.burrow === 5);
+  stepFor(run, 0.55);
   check("Во время ухода под землю элементаль недоступен для атак", !S.targetable(fire) && fire.x === oldX);
   stepFor(run, 1);
-  check("Огненный элементаль возвращается в другом месте, перезарядка 10 секунд",
-    S.targetable(fire) && Math.abs(fire.x - oldX) > 180 && fire.x < party.ranger.x && moves.burrow.cooldown === 10);
+  check("Огненный элементаль возвращается в другом месте",
+    S.targetable(fire) && Math.abs(fire.x - oldX) > 180 && fire.x < party.ranger.x);
   check("Уход под землю и появление в тылу сохраняют текущее здоровье элементаля", fire.hp === woundedHp);
   Math.random = () => 0.99;
   forceRiftMove(run, fire, "burrow");
@@ -1197,9 +1227,9 @@ try {
 
   run = prepareForge(riftBossRoom);
   const [earthBoss, fireBoss] = run.enemies;
-  check("Колоссы первой фазы получают по 50% здоровья и урона",
-    earthBoss.maxHp === Math.round(DWR.CONFIG.enemies["earth-elemental"].hp * 1.5) &&
-    fireBoss.dmg === DWR.CONFIG.enemies["fire-elemental"].dmg * 1.5);
+  check("Колоссы первой фазы получают 397 и 258 ОЗ, базовый урон — 36,3 и 28,05",
+    earthBoss.maxHp === 397 && fireBoss.maxHp === 258 && near(earthBoss.dmg, 36.3) && near(fireBoss.dmg, 28.05));
+  check("Таймер первого ухода Огненного колосса под землю — 3,4 секунды", fireBoss.rift.cooldowns.burrow === 3.4);
   run.equipped.add("powerStrike");
   for (const part of run.enemies) part.x = run.heroes.warrior.x + 109;
   strikeFor(run, earthBoss, earthBoss.maxHp + 1);
@@ -1215,6 +1245,10 @@ try {
   check("Во второй фазе один колосс, во время слияния он недоступен",
     fused.kind === "fused-colossus" && fused.rift.motion?.name === "merge" &&
     !S.targetable(fused) && earthBoss.merged && fireBoss.merged && !state.treasureAvailable("rift"));
+  check("Колосс двух стихий получает 1105 ОЗ и базовый урон 49,2", fused.maxHp === 1105 && near(fused.dmg, 49.2));
+  const mergeElapsed = fused.rift.motion.elapsed;
+  check("Таймеры первого кола и плаща отсчитывают 3,2 и 10 секунд с начала слияния",
+    near(fused.rift.cooldowns.spike, 3.2 - mergeElapsed) && near(fused.rift.cooldowns.cloak, 10 - mergeElapsed));
   for (const hero of Object.values(run.heroes)) hero.hp = hero.maxHp = 500;
   fused.atkT = 1e6;
   stepFor(run, DWR.CONFIG.riftMotion.merge);
@@ -1231,6 +1265,7 @@ try {
   forceRiftMove(run, fused, "spike");
   stepFor(run, moves.spike.windup);
   fused.atkT = 1e6;
+  check("После применения кол перезаряжается 10,5 секунды", near(fused.rift.cooldowns.spike, 10.5));
   check("Кол обездвиживает выбранного героя на пять секунд",
     S.skillStatus(run, "powerStrike").impaled && run.heroes.warrior.effects.get("riftImpaled")?.left === 5);
   stepFor(run, 5);
@@ -1247,12 +1282,12 @@ try {
   stepFor(run, moves.cloak.windup);
   fused.atkT = 1e6;
   check("Огненный плащ действует десять секунд", fused.effects.get("riftCloak")?.left === 10);
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 6; i++) {
     strikeFor(run, fused, 1);
     stepFor(run, 0.37);
   }
-  check("Ближние удары накапливают до десяти стаков горения",
-    run.heroes.warrior.effects.get("riftCloakBurn")?.stacks === 10);
+  check("Шесть ближних ударов накапливают максимум пять стаков горения",
+    run.heroes.warrior.effects.get("riftCloakBurn")?.stacks === 5);
   run.equipped.add("dispel");
   S.useDispel(run, fused.uid);
   stepFor(run, skills.dispel.castTime + 0.02);

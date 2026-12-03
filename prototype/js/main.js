@@ -10,18 +10,20 @@ window.DWR = window.DWR || {};
 
   // Показ экрана: скрывает все .screen, включает нужный; 'game' — все скрыты, виден canvas.
   DWR.showScreen = function (id) {
+    const enteringCamp = id === "camp" && current !== "camp";
     current = id;
     pendingRun = null;
+    if (enteringCamp) DWR.Audio.enterCamp();
+    else if (id !== "camp") DWR.Audio.setTheme(isRaidScreen(id) ? DWR.Run?.state?.location : "menu");
     document.querySelectorAll(".screen").forEach(el => el.classList.remove("active"));
     if (id !== "game") {
       const el = document.getElementById("screen-" + id);
       if (el) el.classList.add("active");
       // Экраны сами перерисовывают содержимое при показе (хук redraw, если есть)
-      const mod = { menu: "Screens", welcome: "Screens", prologue: "Screens", "lich-book": "Screens", news: "Screens", location: "Screens", bestiary: "Bestiary",
+      const mod = { menu: "Screens", welcome: "Screens", prologue: "Screens", "lich-book": "Screens", news: "Screens", location: "Screens", camp: "Screens", bestiary: "Bestiary",
                     upgrade: "Upgrade", panel: "PanelEditor", results: "Screens" }[id];
       if (mod && DWR[mod] && typeof DWR[mod].redraw === "function") DWR[mod].redraw();
     } else if (DWR.Run && DWR.Run.onEnter) DWR.Run.onEnter();
-    DWR.Audio.setTheme(isRaidScreen(id) ? DWR.Run?.state?.location : "menu");
   };
   DWR.currentScreen = () => current;
 

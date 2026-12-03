@@ -28,7 +28,7 @@ const riftFire = {
   fireDamageMultiplier: 0,
   rift: { moves: ["burrow", "fireball"], melee: { windup: 0.46, recovery: 0.38, burn: true } }
 };
-const riftBoss = (base, name) => ({ ...base, name, hp: base.hp * 1.5, dmg: base.dmg * 1.5,
+const riftBoss = (base, name) => ({ ...base, name, hp: base.hp * 2.1, dmg: base.dmg * 1.65,
   sizeMul: base.sizeMul * 1.5, boss: true, fusionPart: true, fall: { duration: 2.05 } });
 
 DWR.CONFIG = {
@@ -57,8 +57,7 @@ DWR.CONFIG = {
       loot: { normal: 11, boss: 180, chest: 200 } },
     ancientMagic: { name: "Древняя магия", rooms: Array.from({ length: 11 }, (_, i) => 78 + i), treasure: 89,
       progress: "ancientMagicDone", unlockAfter: "swamp", loadOnSelect: true,
-      loot: { normal: 12, boss: 200, chest: 220 } },
-    demoPreview: { name: "Привал", rooms: [], unlockAfter: "rift", previewArt: "assets/backgrounds/demo-camp.webp" }
+      loot: { normal: 12, boss: 200, chest: 220 } }
   },
   rooms: [
     { id: 1, art: "dungeon-entry", enemies: ["goblinW", "goblinW"] },
@@ -129,7 +128,7 @@ DWR.CONFIG = {
     { id: 65, art: "dragon-city-13", floorY: 560, tier: 4, enemies: ["drakonid-warrior", "black-whelp", "drakonid-shaman", "black-whelp"] },
     { id: 66, art: "dragon-city-14", floorY: 566, tier: 5, enemies: ["drakonid-warrior", "drakonid-warrior", "black-whelp", "drakonid-shaman"] },
     { id: 67, art: "dragon-city-arena", boss: true, enemies: ["black-dragon"] },
-    { id: 68, art: "dragon-city-treasury", chest: true, enemies: [] },
+    { id: 68, art: "dragon-city-treasury", floorY: 560, contactShadows: true, chest: true, enemies: [] },
     { id: 69, art: "swamp-01", floorY: 544, tier: 0, enemies: ["swampGhost", "swampGhost"] },
     { id: 70, art: "swamp-02", floorY: 544, tier: 0, enemies: ["swampGhost", "swampVampire"] },
     { id: 71, art: "swamp-03", floorY: 535, tier: 1, enemies: ["swampGhost", "swampVampire", "swampGhost"] },
@@ -140,18 +139,18 @@ DWR.CONFIG = {
     { id: 76, art: "swamp-08", floorY: 553, tier: 4, enemies: ["swampVampire", "swampKnight", "swampGhost"] },
     { id: 77, art: "swamp-09", floorY: 553, boss: true, enemies: ["swampLich"] },
     { id: 78, art: "swamp-10", floorY: 554, chest: true, enemies: [] },
-    { id: 79, art: "ancient-magic-01", floorY: 518, tier: 0, enemies: ["dryad", "dryad"] },
-    { id: 80, art: "ancient-magic-02", floorY: 518, tier: 1, enemies: ["dryad", "dryad", "dryad"] },
-    { id: 81, art: "ancient-magic-03", floorY: 535, tier: 2, enemies: ["dryad", "dryad", "dryad"] },
-    { id: 82, art: "ancient-magic-04", floorY: 544, tier: 2, enemies: ["dryad", "dryad", "dryad", "dryad"] },
-    { id: 83, art: "ancient-magic-05", floorY: 553, tier: 1, enemies: ["bronzeSentinel"] },
-    { id: 84, art: "ancient-magic-06", floorY: 553, tier: 1, enemies: ["bronzeSentinel", "bronzeSentinel"] },
-    { id: 85, art: "ancient-magic-07", floorY: 553, tier: 2, enemies: ["bronzeSentinel", "sealKeeper"] },
-    { id: 86, art: "ancient-magic-08", floorY: 553, tier: 3, enemies: ["bronzeSentinel", "sealKeeper"] },
-    { id: 87, art: "ancient-magic-09", floorY: 544, tier: 3, enemies: ["bronzeSentinel", "bronzeSentinel", "sealKeeper"] },
-    { id: 88, art: "ancient-magic-10", floorY: 544, tier: 4, enemies: ["bronzeSentinel", "sealKeeper", "sealKeeper"] },
-    { id: 89, art: "ancient-magic-11", floorY: 444, boss: true, enemies: ["silverSentinel"] },
-    { id: 90, art: "ancient-magic-12", floorY: 544, chest: true, enemies: [] }
+    { id: 79, art: "ancient-magic-01", floorY: 482, tier: 0, enemies: ["dryad", "dryad"] },
+    { id: 80, art: "ancient-magic-02", floorY: 482, tier: 1, enemies: ["dryad", "dryad", "dryad"] },
+    { id: 81, art: "ancient-magic-03", floorY: 500, tier: 2, enemies: ["dryad", "dryad", "dryad"] },
+    { id: 82, art: "ancient-magic-04", floorY: 508, tier: 2, enemies: ["dryad", "dryad", "dryad", "dryad"] },
+    { id: 83, art: "ancient-magic-05", floorY: 518, tier: 1, enemies: ["bronzeSentinel"] },
+    { id: 84, art: "ancient-magic-06", floorY: 518, tier: 1, enemies: ["bronzeSentinel", "bronzeSentinel"] },
+    { id: 85, art: "ancient-magic-07", floorY: 518, tier: 2, enemies: ["bronzeSentinel", "sealKeeper"] },
+    { id: 86, art: "ancient-magic-08", floorY: 518, tier: 3, enemies: ["bronzeSentinel", "sealKeeper"] },
+    { id: 87, art: "ancient-magic-09", floorY: 508, tier: 3, enemies: ["bronzeSentinel", "bronzeSentinel", "sealKeeper"] },
+    { id: 88, art: "ancient-magic-10", floorY: 508, tier: 4, enemies: ["bronzeSentinel", "sealKeeper", "sealKeeper"] },
+    { id: 89, art: "ancient-magic-11", floorY: 468, boss: true, enemies: ["silverSentinel"] },
+    { id: 90, art: "ancient-magic-12", floorY: 524, contactShadows: true, chest: true, enemies: [] }
   ],
   enemyGrowthPerRoom: 0.15, // m = 1 + 0.15*(боевая комната - 1)
 
@@ -224,13 +223,14 @@ DWR.CONFIG = {
       motion: ["krag-armored", "krag-enraged"], speed: 150, stopRange: 119,
       attack: { windup: 0.68, recovery: 0.51, impact: "smash" },
       stunStrike: { initial: 7, cooldown: 11, windup: 1.05, recovery: 0.54, stun: 2.5, impact: "smash" },
-      furnace: { interval: 15, duration: 5, interruptDamage: 300, speed: 840, status: "burning" },
+      furnace: { interval: 15, duration: 5, interruptDamage: 350, speed: 840, status: "burning" },
       death: { duration: 1.62, land: 0.78, tint: "#ffb275", forward: true } }),
-    "earth-elemental": { ...riftEarth, name: "Земляной элементаль", fall: { duration: 1.38 } },
-    "fire-elemental": { ...riftFire, name: "Огненный элементаль", fall: { duration: 1.38 } },
+    "earth-elemental": { ...riftEarth, name: "Земляной элементаль", hp: riftEarth.hp * 1.25, fall: { duration: 1.38 } },
+    "fire-elemental": { ...riftFire, name: "Огненный элементаль", hp: riftFire.hp * 1.25, fall: { duration: 1.38 },
+      rift: { ...riftFire.rift, moveTiming: { burrow: { initial: 3.4, cooldown: 5 } } } },
     "earth-colossus": riftBoss(riftEarth, "Земляной колосс"),
     "fire-colossus": riftBoss(riftFire, "Огненный колосс"),
-    "fused-colossus": { name: "Колосс двух стихий", hp: 850, dmg: 41, interval: 2.40, sizeMul: 1.75,
+    "fused-colossus": { name: "Колосс двух стихий", hp: 1105, dmg: 49.2, interval: 2.40, sizeMul: 1.75,
       speed: 135, stopRange: 126, boss: true, fireDamageMultiplier: 0.5, fall: { duration: 2.05, land: 0.84 },
       rift: { moves: ["spike", "cloak"], alternate: true, melee: { windup: 0.71, recovery: 0.50 } } },
     "black-whelp": { name: "Чёрный дракончик", hp: 104, dmg: 14, interval: 2.85, sizeMul: 0.76,
@@ -318,9 +318,9 @@ DWR.CONFIG = {
     petrify: { windup: 1.2, recovery: 0.30, cast: "riftPetrify" },
     fireball: { initial: 1.15, cooldown: 5.4, windup: 0.65, recovery: 0.50, flight: 0.53,
       arc: 28, radius: 135, splash: 0.7, damage: 0.94, burnChance: 0.3 },
-    burrow: { initial: 6.8, cooldown: 10, windup: 0.64, recovery: 0.30, cast: "riftBurrow" },
-    spike: { initial: 6.4, cooldown: 17, windup: 1.48, recovery: 0.58, cast: "riftSpike" },
-    cloak: { initial: 11.6, cooldown: 21, windup: 1.43, recovery: 0.46, cast: "riftCloak" }
+    burrow: { initial: 3.4, cooldown: 7, windup: 0.64, recovery: 0.30, cast: "riftBurrow" },
+    spike: { initial: 3.2, cooldown: 10.5, windup: 1.48, recovery: 0.58, cast: "riftSpike" },
+    cloak: { initial: 10, cooldown: 21, windup: 1.43, recovery: 0.46, cast: "riftCloak" }
   },
   effects: {
     healWard: { name: "Покров света", damageTakenMultiplier: 0.86, dispelBuff: true, icon: "icon-heal.png" },
@@ -347,14 +347,14 @@ DWR.CONFIG = {
       dispelPriority: 2, color: "#ff9b60" },
     bloodlust: { name: "Жажда крови", duration: 10, damageMultiplier: 2.5, attackSpeedMultiplier: 2.5,
       dispelBuff: true, color: "#fb7969" },
-    burning: { name: "Горение", duration: 5, tickSec: 1, healthFraction: 0.05, dispelPriority: 3, color: "#ff9b60", bossSpecial: true, area: true },
+    burning: { name: "Горение", duration: 5, tickSec: 1, healthFraction: 0.0625, dispelPriority: 3, color: "#ff9b60", bossSpecial: true, area: true },
     sacrifice: { name: "Жертвенность", dispelBuff: true, color: "#f7cc86" },
     kragRage: { name: "Ярость Крага", duration: Infinity, damageMultiplier: 2, attackSpeedMultiplier: 2, dispelBuff: true, color: "#ff856b" },
-    riftStone: { name: "Каменная форма", duration: 5, tickSec: 1, regenFraction: 0.05, dispelBuff: true, color: "#d1c7b4" },
+    riftStone: { name: "Каменная форма", duration: 5, tickSec: 1, regenFraction: 0.075, dispelBuff: true, color: "#d1c7b4" },
     riftBurn: { name: "Ожог элементаля", duration: 4, tickSec: 1, healthFraction: 0.03, dispelPriority: 2, color: "#ffc07f" },
     riftImpaled: { name: "Земляной кол", duration: 5, tickSec: 1, healthFraction: 0.07, dispelPriority: 5, bossSpecial: true, color: "#dbc5a7" },
     riftCloak: { name: "Огненный плащ", duration: 10, dispelBuff: true, color: "#ffad65" },
-    riftCloakBurn: { name: "Горение от плаща", duration: 5, tickSec: 1, healthFraction: 0.01, maxStacks: 10,
+    riftCloakBurn: { name: "Горение от плаща", duration: 5, tickSec: 1, healthFraction: 0.01, maxStacks: 5,
       dispelPriority: 3, bossSpecial: true, color: "#ffa26d" }
   },
 

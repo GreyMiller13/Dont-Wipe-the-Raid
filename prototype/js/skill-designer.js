@@ -8,6 +8,8 @@
   const key = "dwr_skill_designer_v1";
   const sourceNodes = new Map(Object.values(source).flatMap(tree =>
     tree.branches.flatMap(branch => branch.nodes.map(node => [node.id, node]))));
+  const sourceSubgroups = new Map(Object.values(source).flatMap(tree =>
+    tree.branches.flatMap(branch => Object.entries(branch.subgroups ?? {}))));
   const addedBranches = [["raid", "runes"], ["ranger", "hunterMark"]].map(([owner, id]) =>
     [owner, source[owner].branches.find(branch => branch.id === id)]);
   const addedNodes = new Set(addedBranches.flatMap(([, branch]) => branch.nodes.map(node => node.id)));
@@ -118,6 +120,18 @@
       const existing = tree.branches.find(branch => branch.id === group.id);
       if (existing) existing.nodes.push(...copy(missing));
       else tree.branches.push({ id: group.id, name: group.name, nodes: copy(missing) });
+    }
+    // В старых черновиках меток нет. В импортированных сохраняем названия автора.
+    const groups = Object.values(file.trees).flatMap(tree => tree.branches);
+    const labels = new Map(sourceSubgroups);
+    for (const group of groups) {
+      if (!object(group.subgroups)) continue;
+      for (const [id, label] of Object.entries(group.subgroups)) if (named(label)) labels.set(id, label);
+    }
+    for (const group of groups) {
+      const roots = group.nodes.filter(node => labels.has(node.id));
+      if (roots.length) group.subgroups = Object.fromEntries(roots.map(node => [node.id, labels.get(node.id)]));
+      else delete group.subgroups;
     }
     return file.trees;
   }

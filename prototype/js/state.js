@@ -57,7 +57,8 @@ DWR.State = (function () {
       dragonCityDone: false,
       swampDone: false,
       ancientMagicDone: false,
-      lichDiaryDeciphered: false, // открывается после победы в локации древней магии
+      lichDiaryFound: false,
+      lichDiaryDeciphered: false, // открывается при подборе манускрипта в Древней магии
       lichFinalRoute: null,       // priestess, victory или fear после выбора ветки финала
       bestiary: {},            // { id локации: виды встреченных противников }
       treasuresOpened: {},     // { id локации: открыт ли сундук за первое убийство }
@@ -90,6 +91,8 @@ DWR.State = (function () {
         const raidStats = { ...defaults.raidStats, ...saved.raidStats };
         if (saved.started && !saved.raidStats) raidStats.partial = true;
         data = Object.assign(defaults, saved, { settings, raidStats });
+        // Раньше привал открывал дневник сразу после прохождения Мрачных топей.
+        if (!Object.hasOwn(saved, "lichDiaryFound")) data.lichDiaryFound = locationCleared("swamp");
         data.bestiary = loadBestiary(saved);
         resizePanel();
         if (data.started && !Object.hasOwn(saved, "runes")) {
@@ -246,13 +249,31 @@ DWR.State = (function () {
     return !(data.treasuresOpened[id] ?? (id === "dungeon" && data.location1Done));
   }
   function treasureAvailable(id) {
-    return locationCleared(id) && treasureUnopened(id);
+    return locationCleared(id) && (treasureUnopened(id) || runeManuscriptAvailable(id));
   }
   function openTreasure(id) {
-    if (!treasureAvailable(id)) return false;
+    if (!locationCleared(id) || !treasureUnopened(id)) return false;
     data.treasuresOpened[id] = true;
     data.runes++;
     data.raidStats.runes++;
+    save();
+    return true;
+  }
+  function lichDiaryAvailable(id) {
+    return id === "swamp" && locationCleared(id) && !data.lichDiaryFound;
+  }
+  function takeLichDiary(id) {
+    if (!lichDiaryAvailable(id)) return false;
+    data.lichDiaryFound = true;
+    save();
+    return true;
+  }
+  function runeManuscriptAvailable(id) {
+    return id === "ancientMagic" && locationCleared(id) && !data.lichDiaryDeciphered;
+  }
+  function takeRuneManuscript(id) {
+    if (!runeManuscriptAvailable(id) || treasureUnopened(id)) return false;
+    data.lichDiaryDeciphered = true;
     save();
     return true;
   }
@@ -386,7 +407,8 @@ DWR.State = (function () {
     load, save, reset, setSkillHotkey, resetSkillHotkeys, locationCleared, locationUnlocked, completeLocation, bombStock,
     locationEnemies, recordEncounters,
     beginRaid, advanceRaidTime, reachRaidBoss, markRaidWipe, finishRaid,
-    treasureUnopened, treasureAvailable, openTreasure,
+    treasureUnopened, treasureAvailable, openTreasure, runeManuscriptAvailable, takeRuneManuscript,
+    lichDiaryAvailable, takeLichDiary,
     nodeDef, nodeCount, nodePrice, nodeCurrency, nodeUnlocked, nodeBuyable, buyNode, hasSkill, autoEnabled, setAuto,
     skillResetInfo, resetSkills,
     stats

@@ -291,7 +291,7 @@ DWR.Sim = (function () {
       repairDamageLeft: 0, targetIndex: -1, dashSide: 1
     };
     if (def.rift) enemy.rift = {
-      cooldowns: Object.fromEntries(def.rift.moves.map(move => [move, C().riftMoves[move].initial])),
+      cooldowns: Object.fromEntries(def.rift.moves.map(move => [move, riftMoveTiming(enemy, move).initial])),
       motion: null, hidden: false, nextFire: false
     };
     if (def.fusionPart) enemy.noLoot = true;
@@ -1338,9 +1338,16 @@ DWR.Sim = (function () {
     enemy.rift.motion = { name, elapsed: 0, duration: C().riftMotion[name], ...extras };
   }
 
+  function riftMoveTiming(enemy, move) {
+    return enemy.def.rift.moveTiming?.[move] ?? C().riftMoves[move];
+  }
+
+  function resetRiftCooldown(enemy, move) {
+    if (Object.hasOwn(enemy.rift.cooldowns, move)) enemy.rift.cooldowns[move] = riftMoveTiming(enemy, move).cooldown;
+  }
+
   function cancelRiftCast(enemy) {
-    const move = enemy.attack.riftMove;
-    if (Object.hasOwn(enemy.rift.cooldowns, move)) enemy.rift.cooldowns[move] = C().riftMoves[move].cooldown;
+    resetRiftCooldown(enemy, enemy.attack.riftMove);
     enemy.attack = null;
     enemy.atkT = enemy.interval;
   }
@@ -1412,7 +1419,7 @@ DWR.Sim = (function () {
   function resolveRiftMove(run, enemy, attack) {
     const { lockedTarget: target, riftMove: move } = attack;
     const spec = C().riftMoves[move];
-    if (spec && Object.hasOwn(enemy.rift.cooldowns, move)) enemy.rift.cooldowns[move] = spec.cooldown;
+    resetRiftCooldown(enemy, move);
     if (move === "petrify") {
       grantStatus(run, enemy, "riftStone");
       startRiftMotion(enemy, "petrify");

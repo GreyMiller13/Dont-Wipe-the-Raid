@@ -83,6 +83,7 @@ DWR.Assets = (function () {
         for (const art of artIds(rooms)) {
           if (!img["room" + art]) img["room" + art] = loadOne(roomFile(art), group);
         }
+        if (id === "ancientMagic") img["rune-manuscript"] = loadOne("rune-manuscript.webp", group);
         const kinds = new Set(rooms.flatMap(room => room.fusion ? [...room.enemies, room.fusion] : room.enemies));
         for (const kind of [...kinds]) {
           const enemy = config.enemies[kind], dragonSummon = enemy.dragon?.summon;

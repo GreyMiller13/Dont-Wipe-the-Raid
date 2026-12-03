@@ -65,7 +65,7 @@ DWR.Screens = (function () {
     const continueGame = () => {
       if (hasPrologue && S.data.prologuePending) DWR.showScreen("prologue");
       else if (hasWelcome && S.data.welcomePending) DWR.showScreen("welcome");
-      else returnToCamp();
+      else returnToPreparation();
     };
     const startNew = () => {
       S.reset();
@@ -150,7 +150,7 @@ DWR.Screens = (function () {
     renderIllustratedScreen("welcome", "Приветствие главы гильдии", preloadWelcome(), "Начать приключение", () => {
       S.data.welcomePending = false;
       S.save();
-      returnToCamp();
+      returnToPreparation();
     });
   }
 
@@ -161,7 +161,7 @@ DWR.Screens = (function () {
       S.data.prologuePending = false;
       S.save();
       if (welcomeNext) DWR.showScreen("welcome");
-      else returnToCamp();
+      else returnToPreparation();
     });
     // Приветствие подгружается сразу после комикса.
     if (welcomeNext) image.decode().then(preloadWelcome, preloadWelcome);
@@ -386,28 +386,14 @@ DWR.Screens = (function () {
       </dialog>`;
   }
 
-  // Атрибуция из assets/out/music/CREDITS.txt доступна и при запуске игры без сервера.
-  const musicCredits = [
-    { title: "Medieval: Exploration", author: "RandomMind",
-      url: "https://opengameart.org/content/medieval-exploration" },
-    { title: "Whispers in the Fog", author: "Ruhinre",
-      url: "https://opengameart.org/content/whispers-in-the-fog" },
-    { title: "Cathedral in the forest (ambient loop)", author: "congusbongus",
-      url: "https://opengameart.org/content/cathedral-in-the-forest-ambient-loop" },
-    { title: "Forest Whisper Theme", author: "Cleyton Kauffman",
-      url: "https://opengameart.org/content/forest-whisper-theme" },
-    { title: "Determined Pursuit", author: "Emma_MA",
-      url: "https://opengameart.org/node/70268" },
-    { title: "Evening of Chaos", author: "© 2013 Kevin MacLeod (incompetech.com)",
-      url: "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300041", license: "CC BY 4.0" }
-  ];
   const musicLicenses = {
     "CC0 1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
     "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/"
   };
 
   function musicCreditsDialog() {
-    const tracks = musicCredits.map(({ title, author, url, license = "CC0 1.0" }) => `
+    const tracks = DWR.Audio.musicCredits.map(({ title, author, url, license = "CC0 1.0" }) => `
       <li class="scr-music-track">
         <div>
           <strong>${title}</strong>
@@ -432,7 +418,7 @@ DWR.Screens = (function () {
             <h2 class="scr-h2" id="scr-music-credits-title">Авторы музыки</h2>
             <button class="btn scr-dialog-close" aria-label="Закрыть авторов музыки" autofocus></button>
           </header>
-          <p class="scr-music-description" id="scr-music-credits-description">Треки из игры и ссылки на оригиналы.</p>
+          <p class="scr-music-description" id="scr-music-credits-description">Для игры записи переведены в MP3, громкость выровнена, низкие частоты ослаблены.</p>
           <ul class="scr-music-track-list">${tracks}</ul>
           <input class="scr-music-copy-field" type="text" aria-label="Ссылка на оригинал трека" readonly hidden>
           <footer class="scr-dialog-footer scr-music-credits-footer">
@@ -583,22 +569,9 @@ DWR.Screens = (function () {
   }
 
   // ---------- Экран: выбор локации ----------
-  function returnToCamp() {
+  function returnToPreparation() {
     selectedLocation = null;
     DWR.showScreen("location");
-  }
-
-  function demoDialog() {
-    return `
-      <dialog class="scr-dialog scr-demo-dialog" id="scr-demo-message" aria-labelledby="scr-demo-title" aria-describedby="scr-demo-description">
-        <form method="dialog">
-          <header class="scr-dialog-header">
-            <h2 class="scr-h2" id="scr-demo-title">Спасибо, что сыграли в демо!</h2>
-            <button class="btn scr-dialog-close" aria-label="Закрыть благодарность"></button>
-          </header>
-          <p id="scr-demo-description">Следующая локация скоро будет готова.</p>
-        </form>
-      </dialog>`;
   }
 
   const lichDiaryRunes = [
@@ -683,11 +656,117 @@ DWR.Screens = (function () {
     bindDialogBackdrop(dialog);
   }
 
-  function showDemoMessage(el) {
-    const dialog = el.querySelector("#scr-demo-message");
-    if (!dialog) return;
-    el.querySelector(".scr-carousel-prev").focus();
-    dialog.showModal();
+  const playerKeys = [
+    { action: "prev", label: "Предыдущий трек", path: "M4 5h3v14H4z M19 5v14L8 12z" },
+    { action: "play", label: "Воспроизвести", path: "M6 4v16l14-8z" },
+    { action: "pause", label: "Пауза", path: "M5 5h5v14H5z M14 5h5v14h-5z" },
+    { action: "next", label: "Следующий трек", path: "M17 5h3v14h-3z M5 5l11 7-11 7z" }
+  ];
+
+  function campPlayerPanel() {
+    const { tracks } = DWR.Audio.campPlayer.getState();
+    const list = tracks.map(({ title, locations }, index) => `
+      <li><button type="button" class="scr-player-track" data-track="${index}">
+        <span class="scr-track-name">${title}</span>
+        <small class="scr-track-locations">${locations.join(" · ")}</small>
+      </button></li>`).join("");
+    const keys = playerKeys.map(({action, label, path}) => `
+      <button type="button" class="scr-player-key" data-action="${action}" aria-label="${label}" title="${label}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>
+      </button>`).join("");
+    return `
+      <section class="scr-camp-player" aria-label="Музыкальный плеер">
+        ${list ? `<details class="scr-player-playlist" open>
+          <summary class="scr-player-title" title="Свернуть или развернуть список треков">Музыка</summary>
+          <ul class="scr-player-list" aria-label="Музыка пройденных локаций">${list}</ul>
+        </details>` : `<h2 class="scr-player-title">Музыка</h2>
+          <p class="scr-player-empty">Музыка откроется после первой пройденной локации.</p>`}
+        <div class="scr-player-controls">
+          <div class="scr-player-transport">${keys}</div>
+          <label class="scr-player-volume">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3z"/>
+              <path class="scr-volume-waves" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/>
+            </svg>
+            <input type="range" min="0" max="100" step="1" aria-label="Громкость на привале">
+          </label>
+        </div>
+      </section>`;
+  }
+
+  function updateCampPlayer() {
+    const panel = document.querySelector("#screen-camp.active .scr-camp-player");
+    if (!panel) return;
+    const { tracks, index, playing, pending, volume } = DWR.Audio.campPlayer.getState();
+    const selected = panel.querySelector('[aria-current="true"]');
+    const next = panel.querySelector(`[data-track="${index}"]`);
+    if (selected !== next) {
+      selected?.removeAttribute("aria-current");
+      next?.setAttribute("aria-current", "true");
+      if (next?.closest("details").open) next.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    const canSkip = tracks.length > 1;
+    panel.querySelector('[data-action="prev"]').disabled = !canSkip;
+    panel.querySelector('[data-action="next"]').disabled = !canSkip;
+    const play = panel.querySelector('[data-action="play"]');
+    const pause = panel.querySelector('[data-action="pause"]');
+    const focused = document.activeElement;
+    play.disabled = !tracks.length || playing || pending;
+    pause.disabled = !playing && !pending;
+    if (focused === play && play.disabled && !pause.disabled) pause.focus();
+    if (focused === pause && pause.disabled && !play.disabled) play.focus();
+    const slider = panel.querySelector('input[type="range"]');
+    slider.value = Math.round(volume * 100);
+    slider.setAttribute("aria-valuetext", slider.value + " %");
+    slider.disabled = !tracks.length;
+    panel.querySelector(".scr-volume-waves").style.display = volume ? "" : "none";
+  }
+
+  function bindCampPlayer(panel) {
+    const player = DWR.Audio.campPlayer;
+    const playlist = panel.querySelector(".scr-player-playlist");
+    playlist?.addEventListener("toggle", () => {
+      if (playlist.open) playlist.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    for (const track of panel.querySelectorAll("[data-track]")) {
+      track.addEventListener("click", () => player.select(Number(track.dataset.track)));
+    }
+    panel.querySelector('[data-action="prev"]').addEventListener("click", () => player.step(-1));
+    panel.querySelector('[data-action="play"]').addEventListener("click", () => player.play());
+    panel.querySelector('[data-action="pause"]').addEventListener("click", () => player.pause());
+    panel.querySelector('[data-action="next"]').addEventListener("click", () => player.step(1));
+    panel.querySelector('input[type="range"]').addEventListener("input", event => player.setVolume(Number(event.target.value) / 100));
+    updateCampPlayer();
+  }
+
+  document.addEventListener("campmusicchange", updateCampPlayer);
+
+  function renderCamp() {
+    const el = document.getElementById("screen-camp");
+    const hasDiary = S.data.lichDiaryFound;
+    const art = hasDiary ? "demo-camp.webp" : "camp-before-diary.webp";
+    el.innerHTML = `
+      <main class="scr-campsite" aria-label="Привал">
+        <img class="scr-campsite-art" src="assets/backgrounds/${art}" alt="${hasDiary ? "Жрица держит раскрытый дневник у костра." : "Герои отдыхают у костра."}">
+        <button type="button" class="btn" id="scr-camp-back">К подготовке</button>
+        ${hasDiary ? `<div class="scr-lich-diary-hotspot">
+          <button class="scr-lich-diary-trigger" type="button" aria-haspopup="dialog" aria-controls="scr-lich-diary" aria-label="Открыть дневник лича"></button>
+        </div>` : ""}
+        ${campPlayerPanel()}
+      </main>
+      ${hasDiary ? lichDiaryDialog() : ""}`;
+    const back = el.querySelector("#scr-camp-back");
+    function backToPreparation() {
+      DWR.showScreen("location");
+      document.getElementById("scr-btn-camp").focus();
+    }
+    back.addEventListener("click", backToPreparation);
+    el.querySelector("main").addEventListener("keydown", event => {
+      if (event.key === "Escape") backToPreparation();
+    });
+    if (hasDiary) bindLichDiary(el);
+    bindCampPlayer(el.querySelector(".scr-camp-player"));
+    back.focus();
   }
 
   function renderLocation(direction = 0) {
@@ -695,19 +774,14 @@ DWR.Screens = (function () {
     if (!el) return;
     const locations = DWR.CONFIG.locations;
     const unlocked = Object.keys(locations).filter(S.locationUnlocked);
-    const playable = unlocked.filter(id => locations[id].rooms.length);
-    const diaryUnlocked = S.locationCleared("swamp");
     const id = unlocked.includes(selectedLocation) ? selectedLocation
-      : playable.find(id => !S.locationCleared(id)) ?? (diaryUnlocked ? "demoPreview" : playable.at(-1));
+      : unlocked.find(id => !S.locationCleared(id)) ?? unlocked.at(-1);
     selectedLocation = id;
     const location = locations[id];
     const index = unlocked.indexOf(id);
     const left = index > 0, right = index + 1 < unlocked.length;
     const treasure = S.treasureAvailable(id);
     const room = DWR.CONFIG.rooms[location.rooms[0]];
-    const isPreview = !!location.previewArt;
-    const hasDiary = id === "demoPreview" && diaryUnlocked;
-    const art = location.previewArt ?? DWR.Assets.roomUrl(room);
     const cleared = S.locationCleared(id);
     const stats = S.stats(), panel = S.data.panel;
     const potions = S.hasSkill("potion") && panel.includes("potion") ? stats.potionStock : 0;
@@ -732,18 +806,15 @@ DWR.Screens = (function () {
         </header>
         <div class="scr-raid-grid">
           <section class="scr-carousel" aria-label="Выбор локации">
-            <div class="scr-card-location${isPreview ? " scr-card-preview" : ""}">
-              <img class="scr-carousel-art${direction ? " scr-art-enter" : ""}" src="${art}" alt="${isPreview ? "Герои на привале у костра" : ""}">
-              ${hasDiary ? `<div class="scr-lich-diary-hotspot">
-                <button class="scr-lich-diary-trigger" type="button" aria-haspopup="dialog" aria-controls="scr-lich-diary" aria-label="Открыть дневник лича"></button>
-              </div>` : ""}
+            <div class="scr-card-location">
+              <img class="scr-carousel-art${direction ? " scr-art-enter" : ""}" src="${DWR.Assets.roomUrl(room)}" alt="">
               <div class="scr-carousel-info">
                 <h3>${location.name}</h3>
-                ${hasDiary ? "" : `<p class="scr-location-meta${cleared ? " scr-location-cleared" : ""}">${cleared ? "Пройдена" : "Не пройдена"}</p>`}
-                ${isPreview ? "" : `<div class="scr-location-buttons">
+                <p class="scr-location-meta${cleared ? " scr-location-cleared" : ""}">${cleared ? "Пройдена" : "Не пройдена"}</p>
+                <div class="scr-location-buttons">
                   <button class="btn btn-gold" id="scr-btn-fight">В бой</button>
                   ${treasure ? '<button class="btn" id="scr-btn-treasure">Сокровищница</button>' : ""}
-                </div>`}
+                </div>
               </div>
               ${arrow("prev", "Предыдущая локация", left)}
               ${arrow("next", "Следующая локация", right)}
@@ -759,17 +830,16 @@ DWR.Screens = (function () {
             </div>
             <div class="scr-party-actions">
               ${menuButton("upgrade", "Прокачка")}
+              ${menuButton("camp", "Привал", 'aria-controls="screen-camp"')}
               ${menuButton("panel", "Панель навыков")}
               ${menuButton("bestiary", "Бестиарий")}
             </div>
           </section>
         </div>
-      </main>
-      ${hasDiary ? lichDiaryDialog() : isPreview ? demoDialog() : ""}`;
+      </main>`;
 
     el.querySelector("#scr-btn-menu").addEventListener("click", () => DWR.showScreen("menu"));
-    if (hasDiary) bindLichDiary(el);
-    else if (isPreview) bindDialogBackdrop(el.querySelector("#scr-demo-message"));
+    el.querySelector("#scr-btn-camp").addEventListener("click", () => DWR.showScreen("camp"));
     function select(step) {
       const target = unlocked[index + step];
       if (!target) return;
@@ -777,7 +847,6 @@ DWR.Screens = (function () {
       renderLocation(step);
       const button = el.querySelector(step > 0 ? ".scr-carousel-next" : ".scr-carousel-prev");
       (button.disabled ? el.querySelector(step > 0 ? ".scr-carousel-prev" : ".scr-carousel-next") : button).focus();
-      showDemoMessage(el);
     }
     el.querySelector(".scr-carousel-prev").addEventListener("click", () => select(-1));
     el.querySelector(".scr-carousel-next").addEventListener("click", () => select(1));
@@ -965,10 +1034,9 @@ DWR.Screens = (function () {
       ${result ? combatDialog(combatReports) : ""}`;
     if (result) bindCombatStats(el, combatReports);
     el.querySelector("#scr-btn-to-location").addEventListener("click", () => {
-      if (!showNext) return returnToCamp();
+      if (!showNext) return returnToPreparation();
       selectedLocation = nextId;
       DWR.showScreen("location");
-      showDemoMessage(document.getElementById("screen-location"));
     });
   }
 
@@ -985,6 +1053,7 @@ DWR.Screens = (function () {
         case "lich-book": return renderLichBook();
         case "news": return renderNews();
         case "location": return renderLocation();
+        case "camp": return renderCamp();
         case "results": if (!resultsFilled) renderResults(null);
       }
     },
