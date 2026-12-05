@@ -6,5 +6,6 @@ __pycache__/
 node_modules/
 .playwright-cli/
 _site/
+/.local-game/
 .DS_Store
 Thumbs.db

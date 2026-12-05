@@ -57,13 +57,14 @@ window.DWR = window.DWR || {};
     document.getElementById("stage").style.setProperty("--stage-scale", k);
   }
   addEventListener("resize", fit);
-  function saveActiveRaid() {
+  function saveBeforeLeaving() {
     if (isRaidScreen(current)) DWR.State.save();
+    void DWR.CloudProfile.flush();
   }
-  addEventListener("pagehide", saveActiveRaid);
+  addEventListener("pagehide", saveBeforeLeaving);
   document.addEventListener("visibilitychange", () => {
     lastTs = 0;
-    if (document.hidden) saveActiveRaid();
+    if (document.hidden) saveBeforeLeaving();
   });
 
   // Игровой цикл
@@ -74,16 +75,22 @@ window.DWR = window.DWR || {};
     requestAnimationFrame(loop);
   }
 
-  // Инициализация
-  DWR.State.load();
-  DWR.Audio.init(DWR.State.data.settings);
-  fit();
-  DWR.showScreen("menu");
-  document.getElementById("menu-startup")?.remove();
-  requestAnimationFrame(loop);
+  async function initialize() {
+    DWR.State.load();
+    await DWR.CloudProfile.init();
+    DWR.Audio.init(DWR.State.data.settings);
+    document.addEventListener("cloudprofilechange", event => {
+      if (event.detail.progressChanged) DWR.Audio.setVolumes(DWR.State.data.settings);
+    });
+    fit();
+    DWR.showScreen("menu");
+    document.getElementById("menu-startup")?.remove();
+    requestAnimationFrame(loop);
 
-  const cover = new Image();
-  cover.fetchPriority = "high";
-  cover.src = document.getElementById("menu-cover-preload").href;
-  cover.decode().catch(() => {}).then(() => DWR.Screens.preloadNextScreen());
+    const cover = new Image();
+    cover.fetchPriority = "high";
+    cover.src = document.getElementById("menu-cover-preload").href;
+    cover.decode().catch(() => {}).then(() => DWR.Screens.preloadNextScreen());
+  }
+  initialize();
 })();

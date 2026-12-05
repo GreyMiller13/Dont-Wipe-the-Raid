@@ -1,0 +1,22 @@
+[Unit]
+Description=Don't Wipe the Raid profile API
+Requires=docker.service
+After=docker.service
+
+[Service]
+EnvironmentFile=/etc/dwr-profiles.env
+ExecStart=/usr/bin/docker run --rm --name dwr-profiles --network host \
+    --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --pids-limit 64 --memory 160m --log-opt max-size=5m --log-opt max-file=2 \
+    --env DWR_PUBLIC_ORIGIN --env DWR_HOST=127.0.0.1 --env PORT=8787 \
+    --env DWR_DB=/data/profiles.sqlite \
+    --mount type=bind,src=/srv/dwr/profile-api/current,dst=/app/server,readonly \
+    --mount type=bind,src=/var/lib/dwr-profiles,dst=/data \
+    node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 node /app/server/local.mjs
+ExecStop=/usr/bin/docker stop --time 10 dwr-profiles
+Restart=always
+RestartSec=3
+TimeoutStopSec=25
+
+[Install]
+WantedBy=multi-user.target

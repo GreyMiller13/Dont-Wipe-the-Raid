@@ -9,6 +9,7 @@ DWR.Screens = (function () {
   let selectedLocation = null;
   let welcomeImage = null;
   let prologueImage = null;
+  let menuProfileId = null;
 
   const S = DWR.State;
   const roles = { warrior: "Защита", priest: "Лечение", ranger: "Дальний бой" };
@@ -20,7 +21,7 @@ DWR.Screens = (function () {
   const menuIconUrl = id => DWR.Assets.assetUrl("menu-" + id + ".png");
   const menuButton = (id, label, attrs = "", priority = "auto") => `
     <button id="scr-btn-${id}" class="btn" ${attrs}>
-      ${["stats", "news", "feedback"].includes(id) ? `<span class="scr-menu-icon scr-menu-${id}-icon" aria-hidden="true"></span>`
+      ${["stats", "news", "feedback", "profile"].includes(id) ? `<span class="scr-menu-icon scr-menu-${id}-icon" aria-hidden="true"></span>`
         : `<img fetchpriority="${priority}" src="${menuIconUrl(id)}" alt="">`}${label}
     </button>`;
 
@@ -29,6 +30,9 @@ DWR.Screens = (function () {
     const el = document.getElementById("screen-menu");
     if (!el) return;
     const started = S.data.started === true;
+    menuProfileId = DWR.CloudProfile?.profileId ?? null;
+    const cloud = menuProfileId ? DWR.CloudProfile : null;
+    const confirmNew = started || Boolean(cloud);
     const hasPrologue = Boolean(document.getElementById("screen-prologue"));
     const hasWelcome = hasPrologue && Boolean(document.getElementById("screen-welcome"));
     el.innerHTML = `
@@ -38,13 +42,14 @@ DWR.Screens = (function () {
           <p class="scr-intro">Веди отряд в бой. Вернись с победой. И снова в рейд.</p>
           <div class="scr-menu-actions">
             ${started ? menuButton("continue", "Продолжить") : ""}
-            ${menuButton("new", "Новая игра", started ? 'aria-haspopup="dialog"' : "")}
+            ${menuButton("new", "Новая игра", confirmNew ? 'aria-haspopup="dialog" aria-controls="scr-confirm-new"' : "")}
           </div>
         </div>
         <div class="scr-menu-footer">
           <div class="scr-menu-utilities">
             ${started ? menuButton("stats", "Статистика", 'aria-haspopup="dialog" aria-controls="scr-raid-stats"') : ""}
             ${menuButton("settings", "Настройки", 'aria-haspopup="dialog"')}
+            ${menuButton("profile", "Профиль", 'aria-haspopup="dialog" aria-controls="scr-profile"')}
           </div>
           <div class="scr-menu-utilities">
             ${menuButton("news", "Что нового", 'aria-controls="screen-news"')}
@@ -58,7 +63,8 @@ DWR.Screens = (function () {
       ${musicCreditsDialog()}
       ${feedbackDialog()}
       ${exitDialog()}
-      ${started ? newGameDialog() + raidStatsDialog() : ""}`;
+      ${confirmNew ? newGameDialog(Boolean(cloud), started) : ""}
+      ${started ? raidStatsDialog() : ""}`;
 
     const coverArt = document.getElementById("menu-cover-preload");
     if (coverArt) el.querySelector(".scr-cover").style.setProperty("--scr-cover-art", `url("${coverArt.href}")`);
@@ -68,34 +74,39 @@ DWR.Screens = (function () {
       else if (hasWelcome && S.data.welcomePending) DWR.showScreen("welcome");
       else returnToPreparation();
     };
-    const startNew = () => {
+    const flags = { started: true, welcomePending: hasWelcome, prologuePending: hasPrologue };
+    const startLocalGame = () => {
       S.reset();
-      S.data.started = true;
-      S.data.welcomePending = hasWelcome;
-      S.data.prologuePending = hasPrologue;
+      Object.assign(S.data, flags);
       S.save();
       continueGame();
     };
 
     const newButton = el.querySelector("#scr-btn-new");
-    if (hasPrologue && started) newButton.addEventListener("click", () => preloadPrologue("low"));
+    if (hasPrologue && confirmNew) newButton.addEventListener("click", () => preloadPrologue("low"));
     if (started) {
       el.querySelector("#scr-btn-continue").addEventListener("click", continueGame);
       bindDialog(el.querySelector("#scr-btn-stats"), el.querySelector("#scr-raid-stats"));
-      const confirm = el.querySelector("#scr-confirm-new");
-      bindDialog(newButton, confirm);
-      confirm.querySelector("#scr-btn-confirm-yes").addEventListener("click", () => {
-        confirm.close();
-        startNew();
-      });
-    } else newButton.addEventListener("click", startNew);
+    }
+    if (confirmNew) {
+      bindNewGame(newButton, el.querySelector("#scr-confirm-new"), cloud, flags, cloud ? continueGame : startLocalGame);
+    } else newButton.addEventListener("click", startLocalGame);
     el.querySelector("#scr-btn-news").addEventListener("click", () => DWR.showScreen("news"));
     bindSettings(el);
+    DWR.ProfileDialog.bind(el.querySelector("#scr-btn-profile"));
     const feedback = el.querySelector("#scr-feedback");
     bindDialog(el.querySelector("#scr-btn-feedback"), feedback);
     feedback.querySelector("#scr-btn-feedback-open").addEventListener("click", () => feedback.close());
     bindExit(el);
   }
+
+  document.addEventListener("cloudprofilechange", event => {
+    if (DWR.currentScreen?.() !== "menu") return;
+    if (!event.detail?.progressChanged && (DWR.CloudProfile?.profileId ?? null) === menuProfileId) return;
+    if (document.querySelector('#scr-confirm-new[aria-busy="true"]')) return;
+    renderMenu();
+    preloadNextScreen();
+  });
 
   function preloadNextScreen() {
     if (DWR.currentScreen() !== "menu") return;
@@ -290,7 +301,10 @@ DWR.Screens = (function () {
     </dialog>`;
   }
 
-  function newGameDialog() {
+  function newGameDialog(cloud, started) {
+    const description = cloud
+      ? started ? "Текущий прогресс в облачном профиле будет перезаписан." : "Новая игра будет сохранена в облачном профиле."
+      : "Текущий прогресс будет перезаписан.";
     return `
       <dialog class="scr-dialog" id="scr-confirm-new" aria-labelledby="scr-confirm-title" aria-describedby="scr-confirm-description">
         <form method="dialog">
@@ -298,13 +312,47 @@ DWR.Screens = (function () {
             <h2 class="scr-h2" id="scr-confirm-title">Новая игра</h2>
             <button class="btn scr-dialog-close" aria-label="Закрыть подтверждение"></button>
           </header>
-          <p class="scr-confirm-description" id="scr-confirm-description">Текущий прогресс будет перезаписан.</p>
+          <p class="scr-confirm-description" id="scr-confirm-description">${description}</p>
+          <p class="scr-dialog-error" role="alert"></p>
           <footer class="scr-dialog-footer scr-confirm-actions">
             <button id="scr-btn-confirm-no" class="btn" autofocus>Отмена</button>
-            <button id="scr-btn-confirm-yes" class="btn btn-gold" type="button">Начать заново</button>
+            <button id="scr-btn-confirm-yes" class="btn btn-gold" type="button">${started ? "Начать заново" : "Начать игру"}</button>
           </footer>
         </form>
       </dialog>`;
+  }
+
+  function bindNewGame(trigger, dialog, cloud, flags, startGame) {
+    const confirm = dialog.querySelector("#scr-btn-confirm-yes");
+    const error = dialog.querySelector(".scr-dialog-error");
+    const controls = dialog.querySelectorAll("button");
+    let pending = false;
+    const setPending = value => {
+      pending = value;
+      dialog.setAttribute("aria-busy", String(value));
+      controls.forEach(button => { button.disabled = value; });
+    };
+    bindDialog(trigger, dialog);
+    dialog.addEventListener("cancel", event => { if (pending) event.preventDefault(); });
+    dialog.addEventListener("close", () => { error.textContent = ""; });
+    confirm.addEventListener("click", async () => {
+      if (pending) return;
+      if (cloud) {
+        error.textContent = "";
+        setPending(true);
+        try {
+          await cloud.newGame(flags);
+        } catch (failure) {
+          error.textContent = failure?.message || "Не удалось начать новую игру. Попробуйте ещё раз.";
+          setPending(false);
+          confirm.focus();
+          return;
+        }
+        setPending(false);
+      }
+      dialog.close();
+      startGame();
+    });
   }
 
   function feedbackDialog() {
@@ -476,7 +524,7 @@ DWR.Screens = (function () {
     let pressedBackdrop = false;
     dialog.addEventListener("pointerdown", e => { pressedBackdrop = e.target === dialog; });
     dialog.addEventListener("click", e => {
-      if (pressedBackdrop && e.target === dialog) dialog.close();
+      if (pressedBackdrop && e.target === dialog && dialog.getAttribute("aria-busy") !== "true") dialog.close();
     });
   }
 

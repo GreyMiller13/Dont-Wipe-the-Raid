@@ -40,6 +40,7 @@ DWR.State = (function () {
   function fresh() {
     return {
       started: false,          // true после «Новой игры»
+      campaignId: null,
       welcomePending: false,   // true, пока игрок не закрыл приветствие главы гильдии
       prologuePending: false,  // true, пока игрок не закрыл комикс вступления
       coins: 0,
@@ -70,11 +71,11 @@ DWR.State = (function () {
 
   let data = fresh();
 
-  function load() {
+  function restore(saved) {
+    const previous = data;
     try {
-      const raw = localStorage.getItem(KEY());
-      if (raw) {
-        const saved = JSON.parse(raw);
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        saved = structuredClone(saved);
         const defaults = fresh();
         const settings = { ...defaults.settings };
         for (const key of ["music", "sound"]) {
@@ -90,7 +91,7 @@ DWR.State = (function () {
         }
         const raidStats = { ...defaults.raidStats, ...saved.raidStats };
         if (saved.started && !saved.raidStats) raidStats.partial = true;
-        data = Object.assign(defaults, saved, { settings, raidStats });
+        data = { ...defaults, ...saved, settings, raidStats };
         // Раньше привал открывал дневник сразу после прохождения Мрачных топей.
         if (!Object.hasOwn(saved, "lichDiaryFound")) data.lichDiaryFound = locationCleared("swamp");
         data.bestiary = loadBestiary(saved);
@@ -109,14 +110,36 @@ DWR.State = (function () {
             else if (free !== -1) data.panel[free] = "heal";
           }
         }
-        if (data.raidStats.active) finishRaid(data.raidStats.active.wiped ? "wipe" : null);
+        if (data.raidStats.active) closeRaid(data.raidStats.active.wiped ? "wipe" : null);
+      } else {
+        data = fresh();
       }
+    } catch (error) {
+      data = previous;
+      throw error;
+    }
+    return data;
+  }
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY()));
+      restore(saved);
+      if (saved?.raidStats?.active) save();
     } catch (e) { data = fresh(); }
     return data;
   }
+
   function save() {
+    if (DWR.CloudProfile?.persist(data)) return;
     try { localStorage.setItem(KEY(), JSON.stringify(data)); } catch (e) { /* file:// без storage — молча */ }
   }
+
+  function newGameData(flags) {
+    const campaignId = window.crypto?.randomUUID?.() ?? (Date.now() + ":" + Math.random());
+    return { ...fresh(), settings: structuredClone(data.settings), ...flags, campaignId };
+  }
+
   function reset() {
     data = { ...fresh(), settings: data.settings };
     save();
@@ -176,9 +199,9 @@ DWR.State = (function () {
     save();
   }
 
-  function finishRaid(reason, coins = 0) {
+  function closeRaid(reason, coins = 0) {
     const stats = data.raidStats, raid = stats.active;
-    if (!raid) return;
+    if (!raid) return false;
     stats.seconds += raid.seconds;
     stats.coins += coins;
     data.coins += coins;
@@ -187,7 +210,11 @@ DWR.State = (function () {
       if (reason === "retreat" || reason === "wipe") raidLocation(raid.location)[reason]++;
     }
     stats.active = null;
-    save();
+    return true;
+  }
+
+  function finishRaid(reason, coins = 0) {
+    if (closeRaid(reason, coins)) save();
   }
 
   function locationCleared(id) {
@@ -404,7 +431,7 @@ DWR.State = (function () {
 
   return {
     get data() { return data; },
-    load, save, reset, setSkillHotkey, resetSkillHotkeys, locationCleared, locationUnlocked, completeLocation, bombStock,
+    load, restore, save, reset, newGameData, setSkillHotkey, resetSkillHotkeys, locationCleared, locationUnlocked, completeLocation, bombStock,
     locationEnemies, recordEncounters,
     beginRaid, advanceRaidTime, reachRaidBoss, markRaidWipe, finishRaid,
     treasureUnopened, treasureAvailable, openTreasure, runeManuscriptAvailable, takeRuneManuscript,
