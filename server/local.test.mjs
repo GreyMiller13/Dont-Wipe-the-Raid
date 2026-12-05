@@ -19,7 +19,7 @@ async function startServer(t, config = {}) {
   const directory = await mkdtemp(join(tmpdir(), "dwr-api-"));
   const dbPath = join(directory, "profiles.sqlite");
   const child = spawn(process.execPath, [fileURLToPath(new URL("local.mjs", import.meta.url))], {
-    env: { ...process.env, PORT: "0", DWR_HOST: "127.0.0.1", DWR_PUBLIC_ORIGIN: "", DWR_WEB_ORIGINS: "", DWR_DB: dbPath, ...config }
+    env: { ...process.env, PORT: "0", DWR_HOST: "127.0.0.1", DWR_PUBLIC_ORIGIN: "", DWR_PUBLIC_ALIASES: "", DWR_WEB_ORIGINS: "", DWR_DB: dbPath, ...config }
   });
   const exited = once(child, "exit");
   t.after(async () => {
@@ -197,6 +197,34 @@ test("Публичный API за HTTPS-прокси", { timeout: 15_000 }, asyn
   for (let i = 0; i < 3; i++) assert.equal((await proxy("/api/remote/profiles", { ...create, headers: remoteHeaders })).status, 201);
   assert.equal((await proxy("/api/profiles", { ...create, headers })).status, 429);
   assert.equal((await proxy("/api/profiles", { ...create, headers: nextClient })).status, 201);
+});
+
+test("IP и домен используют общее сохранение и принимают запросы только со своего Origin", async t => {
+  const ip = { Host: "192.0.2.1", Origin: "https://192.0.2.1" };
+  const name = { Host: "raid.example", Origin: "https://raid.example" };
+  const proxy = await startProxy(t, { DWR_PUBLIC_ORIGIN: ip.Origin, DWR_PUBLIC_ALIASES: name.Origin });
+  const created = await proxy("/api/profiles", { method: "POST", headers: ip, body: { save: firstSave } });
+  assert.equal(created.status, 201);
+  const loggedIn = await proxy("/api/login", { method: "POST", headers: name, body: { key: created.body.key } });
+  assert.equal(loggedIn.status, 200);
+  assert.deepEqual(loggedIn.body.profile, created.body.profile);
+  const cookie = loggedIn.headers["set-cookie"][0];
+  assert.match(cookie, /HttpOnly; SameSite=Strict; Secure/);
+  assert.doesNotMatch(cookie, /;\s*Domain=/i);
+  const { id, revision } = created.body.profile;
+  const save = { ...firstSave, coins: 32 };
+  const update = { method: "PUT", body: { profileId: id, revision, save } };
+  for (const headers of [{ ...name, Origin: ip.Origin }, { ...ip, Origin: name.Origin },
+    { ...name, Origin: "https://other.example" }, { Host: "other.example", Origin: "https://other.example" }]) {
+    assert.equal((await proxy("/api/save", { ...update, headers: { ...headers, Cookie: cookie.split(";", 1)[0] } })).status, 403);
+  }
+  const cors = await proxy("/api/remote/session", { headers: name });
+  assert.equal(cors.status, 403);
+  assert.equal(cors.headers["access-control-allow-origin"], undefined);
+  const saved = await proxy("/api/save", { ...update, headers: { ...name, Cookie: cookie.split(";", 1)[0] } });
+  assert.equal(saved.status, 200);
+  const session = await proxy("/api/session", { headers: { ...ip, Cookie: created.headers["set-cookie"][0].split(";", 1)[0] } });
+  assert.deepEqual(session.body.profile, { id, revision: revision + 1, save });
 });
 
 test("CORS разрешает только известные адреса, методы и заголовки", async t => {

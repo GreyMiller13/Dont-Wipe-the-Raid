@@ -8,7 +8,8 @@ DWR.CloudProfile = (function () {
   const remoteClient = [
     "https://greymiller13.github.io", "http://127.0.0.1:8787", "http://localhost:8787"
   ].includes(location.origin);
-  const supported = remoteClient || location.origin === serverOrigin;
+  const supported = remoteClient || location.origin === serverOrigin ||
+    location.origin === "https://dontwipetheraid.duckdns.org";
   const api = remoteClient ? serverOrigin + "/api/remote/" : "/api/";
   // На локальном адресе могли остаться копии из прежней тестовой базы.
   const prefix = DWR.CONFIG.saveKey + (remoteClient ? ":cloud:vps:" : ":cloud:");

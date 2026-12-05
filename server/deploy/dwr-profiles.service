@@ -8,7 +8,7 @@ EnvironmentFile=/etc/dwr-profiles.env
 ExecStart=/usr/bin/docker run --rm --name dwr-profiles --network host \
     --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges \
     --pids-limit 64 --memory 160m --log-opt max-size=5m --log-opt max-file=2 \
-    --env DWR_PUBLIC_ORIGIN --env DWR_HOST=127.0.0.1 --env PORT=8787 \
+    --env DWR_PUBLIC_ORIGIN --env DWR_PUBLIC_ALIASES --env DWR_HOST=127.0.0.1 --env PORT=8787 \
     --env DWR_DB=/data/profiles.sqlite \
     --mount type=bind,src=/srv/dwr/profile-api/current,dst=/app/server,readonly \
     --mount type=bind,src=/var/lib/dwr-profiles,dst=/data \

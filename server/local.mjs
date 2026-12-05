@@ -13,6 +13,14 @@ const publicOrigin = process.env.DWR_PUBLIC_ORIGIN ? new URL(process.env.DWR_PUB
 if (publicOrigin && (publicOrigin.protocol !== "https:" || publicOrigin.href !== publicOrigin.origin + "/")) {
   throw new Error("DWR_PUBLIC_ORIGIN должен быть публичным HTTPS-адресом без пути");
 }
+const publicHosts = publicOrigin ? [publicOrigin.host] : [];
+for (const value of (process.env.DWR_PUBLIC_ALIASES ?? "").split(",").map(value => value.trim()).filter(Boolean)) {
+  const url = new URL(value);
+  if (!publicOrigin || url.protocol !== "https:" || value !== url.origin || url.hostname.includes("*")) {
+    throw new Error("DWR_PUBLIC_ALIASES требует DWR_PUBLIC_ORIGIN и точные HTTPS-адреса без пути через запятую");
+  }
+  publicHosts.push(url.host);
+}
 const listenHost = process.env.DWR_HOST ?? "127.0.0.1";
 if (!isIP(listenHost) || (!publicOrigin && listenHost !== "127.0.0.1")) {
   throw new Error("Для прослушивания внешнего адреса укажите DWR_PUBLIC_ORIGIN и IP в DWR_HOST");
@@ -161,7 +169,8 @@ async function handleApi(req, res, path, remote) {
   if (!method) throw new RequestError(404, "not_found");
   if (remote && req.method === "OPTIONS") return preflight(req, res, method);
   if (req.method !== method) throw new RequestError(405, "method_not_allowed", { Allow: method });
-  const expectedOrigin = publicOrigin?.origin ?? `http://${req.headers.host}`;
+  // Host уже проверен; браузер с одного имени игры не может использовать cookie другого имени.
+  const expectedOrigin = `${publicOrigin ? "https" : "http"}://${req.headers.host}`;
   if (!remote && (method !== "GET" || origin !== undefined) && origin !== expectedOrigin) {
     throw new RequestError(403, "invalid_origin");
   }
@@ -281,7 +290,7 @@ const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, 
     if (remote) res.setHeader("Vary", req.method === "OPTIONS"
       ? "Origin, Access-Control-Request-Method, Access-Control-Request-Headers" : "Origin");
     const suffix = server.address().port === 80 ? "" : `:${server.address().port}`;
-    const allowedHosts = publicOrigin ? [publicOrigin.host] : ["127.0.0.1" + suffix, "localhost" + suffix];
+    const allowedHosts = publicOrigin ? publicHosts : ["127.0.0.1" + suffix, "localhost" + suffix];
     if (!allowedHosts.includes(req.headers.host)) {
       throw new RequestError(403, "invalid_host");
     }
