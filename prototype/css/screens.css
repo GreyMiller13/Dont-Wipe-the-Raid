@@ -380,7 +380,7 @@
   font-size: 14px;
 }
 .scr-music-attribution { margin-top: 3px; color: #e0d4c6; font-size: 12px; }
-.scr-music-attribution a { color: #e8cb8e; text-underline-offset: 2px; }
+.scr-music-attribution a, .scr-news-entry a { color: #e8cb8e; text-underline-offset: 2px; }
 .scr-copy-track { width: 36px; min-height: 36px; padding: 0; }
 .scr-music-copy-field {
   box-sizing: border-box;
