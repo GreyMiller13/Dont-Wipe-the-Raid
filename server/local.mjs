@@ -21,6 +21,15 @@ const staticRoot = publicOrigin ? null : realpathSync(resolve(root, "prototype")
 const port = Number(process.env.PORT ?? 8787);
 const maxBody = 128 * 1024;
 const cookieName = publicOrigin ? "__Secure-dwr_session" : "dwr_local_session";
+const remoteOrigins = new Set(["https://greymiller13.github.io", "http://127.0.0.1:8787", "http://localhost:8787"]);
+for (const value of (process.env.DWR_WEB_ORIGINS ?? "").split(",").map(value => value.trim()).filter(Boolean)) {
+  const url = new URL(value);
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (value !== url.origin || (url.protocol !== "https:" && !(loopback && url.protocol === "http:"))) {
+    throw new Error("DWR_WEB_ORIGINS должен содержать origin HTTPS или локального HTTP через запятую");
+  }
+  remoteOrigins.add(value);
+}
 const attemptWindow = 60_000;
 const attempts = new Map();
 setInterval(() => {
@@ -64,6 +73,20 @@ function readSession(req) {
   if (matching.length !== 1) return null;
   const token = matching[0].slice(cookieName.length + 1);
   return /^[\da-f]{64}$/.test(token) ? token : null;
+}
+
+function readBearer(req) {
+  const authorization = req.headers.authorization;
+  if (authorization === undefined) return null;
+  const match = /^Bearer ([\da-f]{64})$/i.exec(authorization);
+  if (!match) throw new RequestError(401, "no_session");
+  return match[1];
+}
+
+function sendSession(res, status, result, remote) {
+  const { token, ...value } = result;
+  if (remote) return sendJson(res, status, { ...value, sessionToken: token });
+  return sendJson(res, status, value, { "Set-Cookie": sessionCookie(token) });
 }
 
 async function readJson(req) {
@@ -114,17 +137,37 @@ function checkResult(result) {
   throw new RequestError(status, result.error);
 }
 
-async function handleApi(req, res, path) {
+function preflight(req, res, method) {
+  const requestedHeaders = req.headers["access-control-request-headers"];
+  if (req.headers["access-control-request-method"] !== method || (requestedHeaders !== undefined &&
+      requestedHeaders.toLowerCase().split(",").some(name => !["authorization", "content-type"].includes(name.trim())))) {
+    throw new RequestError(403, "invalid_preflight");
+  }
+  res.writeHead(204, {
+    "Access-Control-Allow-Methods": method,
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "600"
+  });
+  res.end();
+}
+
+async function handleApi(req, res, path, remote) {
+  const origin = req.headers.origin;
+  if (remote) {
+    if (!remoteOrigins.has(origin)) throw new RequestError(403, "invalid_origin");
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
   const method = routes.get(path);
   if (!method) throw new RequestError(404, "not_found");
+  if (remote && req.method === "OPTIONS") return preflight(req, res, method);
   if (req.method !== method) throw new RequestError(405, "method_not_allowed", { Allow: method });
-  const origin = req.headers.origin;
   const expectedOrigin = publicOrigin?.origin ?? `http://${req.headers.host}`;
-  if ((method !== "GET" || origin !== undefined) && origin !== expectedOrigin) {
+  if (!remote && (method !== "GET" || origin !== undefined) && origin !== expectedOrigin) {
     throw new RequestError(403, "invalid_origin");
   }
 
-  const token = readSession(req);
+  // Внешняя игра передаёт только собственный токен. Cookie сайта VPS здесь не используется.
+  const token = remote ? readBearer(req) : readSession(req);
   if (method === "GET") return sendJson(res, 200, { profile: store.session(token) });
 
   const body = await readJson(req);
@@ -133,14 +176,14 @@ async function handleApi(req, res, path) {
     if (!validSave(body.save)) throw new RequestError(400, "invalid_save");
     const result = checkResult(store.create(token, body.save));
     if (registrations) registrations.push(Date.now());
-    return sendJson(res, 201, { profile: result.profile, key: result.key }, { "Set-Cookie": sessionCookie(result.token) });
+    return sendSession(res, 201, result, remote);
   }
   if (path === "/api/login") {
     const failures = recentAttempts(req, path, 8);
     const result = store.login(token, body.key);
     if (result.error === "invalid_key") failures.push(Date.now());
     checkResult(result);
-    return sendJson(res, 200, { profile: result.profile }, { "Set-Cookie": sessionCookie(result.token) });
+    return sendSession(res, 200, result, remote);
   }
 
   const { profileId } = body;
@@ -153,7 +196,7 @@ async function handleApi(req, res, path) {
     return sendJson(res, 200, checkResult(store.save(token, profileId, body.revision, body.save)));
   }
   if (path === "/api/rotate-key") return sendJson(res, 200, checkResult(store.rotate(token, profileId)));
-  return sendJson(res, 200, checkResult(store.logout(token, profileId)), { "Set-Cookie": sessionCookie("", 0) });
+  return sendJson(res, 200, checkResult(store.logout(token, profileId)), remote ? {} : { "Set-Cookie": sessionCookie("", 0) });
 }
 
 function publicPath(path) {
@@ -217,24 +260,35 @@ async function handleStatic(req, res, rawPath) {
 }
 
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Некорректный PORT");
-const dbPath = resolve(root, process.env.DWR_DB ?? ".local-game/profiles.sqlite");
-if (staticRoot && containedIn(staticRoot, dbPath)) throw new Error("База должна находиться за пределами prototype/");
-mkdirSync(dirname(dbPath), { recursive: true });
-const canonicalDbPath = existsSync(dbPath) ? realpathSync(dbPath)
-  : resolve(realpathSync(dirname(dbPath)), relative(dirname(dbPath), dbPath));
-if (staticRoot && containedIn(staticRoot, canonicalDbPath)) throw new Error("База должна находиться за пределами prototype/");
-const store = openProfileStore(canonicalDbPath);
+function openStore() {
+  // При обычном локальном запуске браузер работает с базой VPS. Отдельная база нужна лишь при явном выборе.
+  if (!publicOrigin && !process.env.DWR_DB) return null;
+  const dbPath = resolve(root, process.env.DWR_DB ?? ".local-game/profiles.sqlite");
+  if (staticRoot && containedIn(staticRoot, dbPath)) throw new Error("База должна находиться за пределами prototype/");
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const canonicalDbPath = existsSync(dbPath) ? realpathSync(dbPath)
+    : resolve(realpathSync(dirname(dbPath)), relative(dirname(dbPath), dbPath));
+  if (staticRoot && containedIn(staticRoot, canonicalDbPath)) throw new Error("База должна находиться за пределами prototype/");
+  return openProfileStore(canonicalDbPath);
+}
+const store = openStore();
 
 const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   try {
+    const path = req.url.split("?", 1)[0];
+    const remote = path.startsWith("/api/remote/");
+    if (remote) res.setHeader("Vary", req.method === "OPTIONS"
+      ? "Origin, Access-Control-Request-Method, Access-Control-Request-Headers" : "Origin");
     const suffix = server.address().port === 80 ? "" : `:${server.address().port}`;
     const allowedHosts = publicOrigin ? [publicOrigin.host] : ["127.0.0.1" + suffix, "localhost" + suffix];
     if (!allowedHosts.includes(req.headers.host)) {
       throw new RequestError(403, "invalid_host");
     }
-    const path = req.url.split("?", 1)[0];
-    if (path === "/api" || path.startsWith("/api/")) await handleApi(req, res, path);
+    if (path === "/api" || path.startsWith("/api/")) {
+      if (!store || (remote && !publicOrigin)) throw new RequestError(404, "not_found");
+      await handleApi(req, res, remote ? path.replace("/api/remote/", "/api/") : path, remote);
+    }
     else if (staticRoot) await handleStatic(req, res, path);
     else throw new RequestError(404, "not_found");
   } catch (error) {

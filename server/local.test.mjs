@@ -12,12 +12,14 @@ import { fileURLToPath } from "node:url";
 
 const wrongKey = "0000-0000-0000-0000-0000-0000-0000-0000";
 const firstSave = { started: true, coins: 25, panel: ["heal", null], upgrades: { healPow: 1 }, futureField: { n: 1 } };
+const publicOrigin = "https://game.example";
+const pagesOrigin = "https://greymiller13.github.io";
 
 async function startServer(t, config = {}) {
   const directory = await mkdtemp(join(tmpdir(), "dwr-api-"));
   const dbPath = join(directory, "profiles.sqlite");
   const child = spawn(process.execPath, [fileURLToPath(new URL("local.mjs", import.meta.url))], {
-    env: { ...process.env, PORT: "0", DWR_HOST: "127.0.0.1", DWR_PUBLIC_ORIGIN: "", DWR_DB: dbPath, ...config }
+    env: { ...process.env, PORT: "0", DWR_HOST: "127.0.0.1", DWR_PUBLIC_ORIGIN: "", DWR_WEB_ORIGINS: "", DWR_DB: dbPath, ...config }
   });
   const exited = once(child, "exit");
   t.after(async () => {
@@ -136,11 +138,20 @@ test("Локальные профили и раздача игры", { timeout: 
   });
 });
 
-test("Публичный API за HTTPS-прокси", { timeout: 15_000 }, async t => {
-  const publicOrigin = "https://game.example";
-  const { origin } = await startServer(t, { DWR_PUBLIC_ORIGIN: publicOrigin });
+test("Обычный локальный запуск раздаёт игру и не создаёт локальных профилей", async t => {
+  const { origin } = await startServer(t, { DWR_DB: "" });
+  assert.equal((await fetch(origin)).status, 200);
+  for (const prefix of ["/api/", "/api/remote/"]) {
+    const response = await fetch(origin + prefix + "profiles", {
+      method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ save: firstSave })
+    });
+    assert.equal(response.status, 404);
+  }
+});
 
-  function proxy(path, { method = "GET", headers = {}, body } = {}) {
+async function startProxy(t, config = {}) {
+  const { origin } = await startServer(t, { DWR_PUBLIC_ORIGIN: publicOrigin, ...config });
+  return function proxy(path, { method = "GET", headers = {}, body } = {}) {
     return new Promise((resolve, reject) => {
       const req = request(origin + path, {
         method, headers: { Host: "game.example", "Content-Type": "application/json", ...headers }
@@ -149,13 +160,16 @@ test("Публичный API за HTTPS-прокси", { timeout: 15_000 }, asyn
           res.setEncoding("utf8");
           let json = "";
           for await (const chunk of res) json += chunk;
-          resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(json) });
+          resolve({ status: res.statusCode, headers: res.headers, body: json ? JSON.parse(json) : null });
         } catch (error) { reject(error); }
       });
       req.on("error", reject).end(body === undefined ? undefined : JSON.stringify(body));
     });
-  }
+  };
+}
 
+test("Публичный API за HTTPS-прокси", { timeout: 15_000 }, async t => {
+  const proxy = await startProxy(t);
   assert.equal((await proxy("/")).status, 404);
   assert.equal((await proxy("/api/session", { headers: { Host: "127.0.0.1" } })).status, 403);
   assert.deepEqual((await proxy("/api/session")).body, { profile: null });
@@ -170,15 +184,106 @@ test("Публичный API за HTTPS-прокси", { timeout: 15_000 }, asyn
   assert.match(cookie, /HttpOnly; SameSite=Strict; Secure/);
   assert.deepEqual((await proxy("/api/session", { headers: { Cookie: cookie.split(";", 1)[0] } })).body.profile, created.body.profile);
   const login = { method: "POST", body: { key: wrongKey } };
-  for (let i = 0; i < 8; i++) {
+  const remoteHeaders = { ...headers, Origin: pagesOrigin };
+  for (let i = 0; i < 4; i++) {
     assert.equal((await proxy("/api/login", { ...login, headers })).status, 401);
+    assert.equal((await proxy("/api/remote/login", { ...login, headers: remoteHeaders })).status, 401);
   }
   assert.equal((await proxy("/api/login", { ...login, headers: { ...headers, "X-Forwarded-For": "192.0.2.3" } })).status, 429);
   const nextClient = { ...headers, "X-Real-IP": "192.0.2.2" };
   const loggedIn = await proxy("/api/login", { ...login, headers: nextClient, body: { key: created.body.key } });
   assert.equal(loggedIn.status, 200);
   assert.equal(loggedIn.body.profile.id, created.body.profile.id);
-  for (let i = 0; i < 3; i++) assert.equal((await proxy("/api/profiles", { ...create, headers })).status, 201);
+  for (let i = 0; i < 3; i++) assert.equal((await proxy("/api/remote/profiles", { ...create, headers: remoteHeaders })).status, 201);
   assert.equal((await proxy("/api/profiles", { ...create, headers })).status, 429);
   assert.equal((await proxy("/api/profiles", { ...create, headers: nextClient })).status, 201);
+});
+
+test("CORS разрешает только известные адреса, методы и заголовки", async t => {
+  const extraOrigin = "http://localhost:9827";
+  const proxy = await startProxy(t, { DWR_WEB_ORIGINS: extraOrigin });
+  const preflight = {
+    Origin: pagesOrigin,
+    "Access-Control-Request-Method": "PUT",
+    "Access-Control-Request-Headers": "authorization, content-type"
+  };
+  for (const origin of [pagesOrigin, "http://localhost:8787", "http://127.0.0.1:8787", extraOrigin]) {
+    const response = await proxy("/api/remote/save", { method: "OPTIONS", headers: { ...preflight, Origin: origin } });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers["access-control-allow-origin"], origin);
+    assert.equal(response.headers["access-control-allow-methods"], "PUT");
+    assert.equal(response.headers["access-control-allow-headers"], "Authorization, Content-Type");
+    assert.equal(response.headers["access-control-allow-credentials"], undefined);
+    assert.match(response.headers.vary, /Origin/);
+  }
+  for (const origin of [undefined, "null", pagesOrigin + ".untrusted.example", "http://localhost:9999"]) {
+    const response = await proxy("/api/remote/session", { headers: origin ? { Origin: origin } : {} });
+    assert.equal(response.status, 403);
+    assert.equal(response.headers["access-control-allow-origin"], undefined);
+    assert.equal(response.headers.vary, "Origin");
+  }
+  for (const override of [{ "Access-Control-Request-Method": "DELETE" }, { "Access-Control-Request-Headers": "Authorization, X-Real-IP" }]) {
+    const response = await proxy("/api/remote/save", { method: "OPTIONS", headers: { ...preflight, ...override } });
+    assert.equal(response.status, 403);
+  }
+  const wrongHost = await proxy("/api/remote/session", { headers: { Origin: pagesOrigin, Host: "untrusted.example" } });
+  assert.equal(wrongHost.status, 403);
+  assert.equal(wrongHost.headers["access-control-allow-origin"], undefined);
+});
+
+test("Сеансы на VPS, GitHub Pages и локальной игре работают с одним сохранением", async t => {
+  const proxy = await startProxy(t);
+  const cloud = { Origin: publicOrigin };
+  const local = { Origin: "http://127.0.0.1:8787" };
+  const pages = { Origin: pagesOrigin };
+  const registered = await proxy("/api/remote/profiles", { method: "POST", headers: local, body: { save: firstSave } });
+  const { key, profile, sessionToken } = registered.body;
+  assert.equal(registered.status, 201);
+  assert.match(sessionToken, /^[\da-f]{64}$/);
+  assert.equal(registered.headers["set-cookie"], undefined);
+  assert.equal(registered.headers["access-control-allow-origin"], local.Origin);
+
+  const remote = { ...local, Authorization: "Bearer " + sessionToken };
+  const loggedIn = await proxy("/api/login", { method: "POST", headers: cloud, body: { key } });
+  assert.deepEqual(loggedIn.body, { profile });
+  const cookie = loggedIn.headers["set-cookie"][0].split(";", 1)[0];
+  const localSession = await proxy("/api/remote/session", { headers: { ...local, Cookie: cookie } });
+  assert.deepEqual(localSession.body, { profile: null });
+  assert.deepEqual((await proxy("/api/session", { headers: { Authorization: remote.Authorization } })).body, { profile: null });
+  assert.equal((await proxy("/api/login", { method: "POST", headers: pages, body: { key } })).status, 403);
+
+  const nextSave = { ...firstSave, coins: 34 };
+  const write = { profileId: profile.id, revision: profile.revision, save: nextSave };
+  const update = await proxy("/api/remote/save", { method: "PUT", headers: remote, body: write });
+  assert.equal(update.status, 200);
+  const saved = { id: profile.id, revision: profile.revision + 1, save: nextSave };
+  const direct = { ...cloud, Cookie: cookie };
+  assert.deepEqual((await proxy("/api/session", { headers: direct })).body, { profile: saved });
+  assert.equal((await proxy("/api/save", { method: "PUT", headers: direct, body: write })).status, 409);
+
+  const invalid = await proxy("/api/remote/login", { method: "POST", headers: pages, body: { key: wrongKey } });
+  assert.equal(invalid.status, 401);
+  assert.equal(invalid.headers["access-control-allow-origin"], pagesOrigin);
+  assert.equal(invalid.body.sessionToken, undefined);
+  const pagesLogin = await proxy("/api/remote/login", { method: "POST", headers: pages, body: { key } });
+  assert.equal(pagesLogin.status, 200);
+  assert.deepEqual(pagesLogin.body.profile, saved);
+  assert.match(pagesLogin.body.sessionToken, /^[\da-f]{64}$/);
+  assert.notEqual(pagesLogin.body.sessionToken, sessionToken);
+  const pagesSession = { ...pages, Authorization: "Bearer " + pagesLogin.body.sessionToken };
+  const reset = { ...write, revision: saved.revision, save: { started: false, coins: 0 } };
+  assert.equal((await proxy("/api/save", { method: "PUT", headers: direct, body: reset })).status, 200);
+  const resetProfile = (await proxy("/api/remote/session", { headers: pagesSession })).body.profile;
+  assert.deepEqual(resetProfile, { id: profile.id, revision: saved.revision + 1, save: reset.save });
+
+  const action = { method: "POST", headers: pagesSession, body: { profileId: profile.id } };
+  const rotated = await proxy("/api/remote/rotate-key", action);
+  assert.equal(rotated.status, 200);
+  assert.notEqual(rotated.body.key, key);
+  assert.deepEqual((await proxy("/api/session", { headers: direct })).body, { profile: null });
+  assert.deepEqual((await proxy("/api/remote/session", { headers: remote })).body, { profile: null });
+  const logout = await proxy("/api/remote/logout", action);
+  assert.deepEqual(logout.body, { ok: true });
+  assert.equal(logout.headers["set-cookie"], undefined);
+  assert.equal((await proxy("/api/remote/save", { method: "PUT", headers: pagesSession, body: reset })).status, 401);
 });

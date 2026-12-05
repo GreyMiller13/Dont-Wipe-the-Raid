@@ -4,10 +4,18 @@ window.DWR = window.DWR || {};
 
 DWR.CloudProfile = (function () {
   const State = DWR.State;
-  const prefix = DWR.CONFIG.saveKey + ":cloud:";
+  const serverOrigin = "https://217.177.11.223";
+  const remoteClient = [
+    "https://greymiller13.github.io", "http://127.0.0.1:8787", "http://localhost:8787"
+  ].includes(location.origin);
+  const supported = remoteClient || location.origin === serverOrigin;
+  const api = remoteClient ? serverOrigin + "/api/remote/" : "/api/";
+  // На локальном адресе могли остаться копии из прежней тестовой базы.
+  const prefix = DWR.CONFIG.saveKey + (remoteClient ? ":cloud:vps:" : ":cloud:");
   const activeKey = prefix + "active";
+  const sessionKey = prefix + "session";
   const cacheKey = id => prefix + "profile:" + id;
-  const supported = /^https?:$/.test(location.protocol) && !/(^|\.)github\.io$/i.test(location.hostname);
+  let sessionInMemory;
   let available = false;
   let profile = null;
   let busy = false;
@@ -15,6 +23,8 @@ DWR.CloudProfile = (function () {
   let initial;
   let inFlight;
   let timer;
+  let checkingMenu = false;
+  let checkAfterDialog = false;
 
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch (error) { return null; }
@@ -26,6 +36,23 @@ DWR.CloudProfile = (function () {
       else localStorage.setItem(key, JSON.stringify(value));
       return true;
     } catch (error) { return false; }
+  }
+
+  function remoteSession() {
+    const stored = sessionInMemory === undefined ? read(sessionKey) : sessionInMemory;
+    return typeof stored?.id === "string" && /^[a-f0-9]{64}$/.test(stored.token) ? stored : null;
+  }
+
+  function setRemoteSession(session) {
+    sessionInMemory = write(sessionKey, session) ? undefined : session;
+  }
+
+  function rememberLogin(result) {
+    if (!remoteClient) return;
+    if (!/^[a-f0-9]{64}$/.test(result.sessionToken)) {
+      throw new ApiError(0, "Сервер не подтвердил сессию профиля.");
+    }
+    setRemoteSession({ id: result.profile.id, token: result.sessionToken });
   }
 
   function notify(progressChanged = false) {
@@ -46,14 +73,19 @@ DWR.CloudProfile = (function () {
   }
 
   async function request(path, method = "GET", body, timeout = 7000) {
-    const options = { method, cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(timeout) };
+    const session = remoteClient ? remoteSession() : null;
+    const options = {
+      method, headers: {}, cache: "no-store", credentials: remoteClient ? "omit" : "same-origin",
+      redirect: "error", signal: AbortSignal.timeout(timeout)
+    };
+    if (session) options.headers.Authorization = "Bearer " + session.token;
     if (body !== undefined) {
-      options.headers = { "Content-Type": "application/json" };
+      options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
     let response;
     try {
-      response = await fetch("/api/" + path, options);
+      response = await fetch(api + path, options);
     } catch (error) {
       throw new ApiError(0, "Сервер профилей недоступен. Проверьте подключение и повторите.");
     }
@@ -61,16 +93,24 @@ DWR.CloudProfile = (function () {
       if (response.status === 401 && path === "login") throw new Error("Ключ входа не подошёл.");
       const message = {
         401: "Сессия профиля завершилась.",
-        409: "Сохранение или сессия изменились в другой вкладке.",
+        409: "Сохранение или сессия изменились на другом устройстве или в другой вкладке.",
         429: "Слишком много попыток. Попробуйте позже."
       }[response.status] || "Сервер профилей не выполнил запрос. Попробуйте ещё раз.";
       throw new ApiError(response.status, message);
     }
+    let result;
     try {
-      return await response.json();
+      result = await response.json();
     } catch (error) {
       throw new ApiError(0, "Сервер профилей вернул неполный ответ.");
     }
+    if (remoteClient && (path === "session" || path === "logout")) {
+      if (remoteSession()?.token !== session?.token) {
+        throw new ApiError(409, "Сессия профиля изменилась в другой вкладке.");
+      }
+      if (session && (path === "logout" || result?.profile === null)) setRemoteSession(null);
+    }
+    return result;
   }
 
   function validProfile(value) {
@@ -86,7 +126,7 @@ DWR.CloudProfile = (function () {
 
   function checkCache(current) {
     const latest = readCache(current.id);
-    if ((latest?.stamp ?? null) === current.stamp) return true;
+    if ((!remoteClient || remoteSession()?.id === current.id) && (latest?.stamp ?? null) === current.stamp) return true;
     markConflict(current);
     return false;
   }
@@ -107,7 +147,7 @@ DWR.CloudProfile = (function () {
     current.conflicted = true;
     clearTimeout(timer);
     timer = undefined;
-    if (current === profile) setStatus("Сохранение изменилось в другой вкладке. Можно загрузить серверную копию.");
+    if (current === profile) setStatus("Сохранение изменилось на другом устройстве или в другой вкладке. Можно загрузить серверную копию.");
   }
 
   function sameSave(left, right) {
@@ -178,11 +218,16 @@ DWR.CloudProfile = (function () {
 
   async function start() {
     if (!supported) return;
-    const cache = readCache(read(activeKey));
+    const session = remoteClient ? remoteSession() : null;
+    if (remoteClient && !session) {
+      available = true;
+      return;
+    }
+    const cache = readCache(remoteClient ? session.id : read(activeKey));
     try {
       activate(await getSession(1800));
     } catch (error) {
-      if (cache) {
+      if (cache && (!remoteClient || remoteSession()?.id === cache.id)) {
         available = true;
         activate(null, { cache });
       } else {
@@ -330,6 +375,7 @@ DWR.CloudProfile = (function () {
         if (!validProfile(result?.profile) || typeof result.key !== "string" || !result.key) {
           throw new ApiError(0, "Ответ о создании профиля не получен.");
         }
+        rememberLogin(result);
         activate(result.profile);
         return result.key;
       } catch (error) {
@@ -348,9 +394,10 @@ DWR.CloudProfile = (function () {
   function login(key) {
     return operate(async () => {
       await ensureSynced();
-      const { profile: remote } = await request("login", "POST", { key: key.trim() });
-      if (!validProfile(remote)) throw new Error("Сервер профилей вернул неверное сохранение.");
-      activate(remote);
+      const result = await request("login", "POST", { key: key.trim() });
+      if (!validProfile(result?.profile)) throw new Error("Сервер профилей вернул неверное сохранение.");
+      rememberLogin(result);
+      activate(result.profile);
     });
   }
 
@@ -419,17 +466,63 @@ DWR.CloudProfile = (function () {
     });
   }
 
+  function canUpdateMenu(current) {
+    if (profile !== current || busy || inFlight || current.dirty || current.conflicted ||
+        document.hidden || DWR.currentScreen?.() !== "menu" || State.data.raidStats?.active) return false;
+    if (document.querySelector("dialog[open]")) {
+      checkAfterDialog = true;
+      return false;
+    }
+    return true;
+  }
+
+  async function checkMenuProgress() {
+    const current = profile;
+    if (!current || checkingMenu || !canUpdateMenu(current)) return;
+    checkingMenu = true;
+    const revision = current.revision;
+    try {
+      const remote = await getSession();
+      if (!canUpdateMenu(current) || revision !== current.revision) return;
+      if (remote?.id !== current.id) {
+        markConflict(current);
+        return;
+      }
+      if (remote.revision > revision && !remote.save.raidStats?.active && !readCache(current.id)?.dirty) {
+        activate(remote);
+      } else if (remote.revision === revision) {
+        setStatus("Прогресс сохранён в профиле");
+      }
+    } catch (error) {
+      // При потере связи игрок продолжает с текущим сохранением.
+    } finally {
+      checkingMenu = false;
+    }
+  }
+
   if (supported) {
+    addEventListener("focus", checkMenuProgress);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) void checkMenuProgress(); });
+    document.addEventListener("close", () => {
+      if (checkAfterDialog) {
+        checkAfterDialog = false;
+        void checkMenuProgress();
+      }
+    }, true);
     addEventListener("online", () => {
-      if (profile) void flush();
+      if (profile?.dirty) void flush();
+      else if (profile) void checkMenuProgress();
       else if (!available) getSession(1800).then(() => notify()).catch(() => {});
     });
     addEventListener("storage", event => {
       if (profile && event.key === activeKey && read(activeKey) !== profile.id) markConflict(profile);
+      if (profile && remoteClient && (event.key === sessionKey || event.key === null) &&
+          remoteSession()?.id !== profile.id) markConflict(profile);
     });
   }
 
   return {
+    get hostedGameUrl() { return supported ? null : serverOrigin + "/"; },
     get available() { return available; },
     get profileId() { return profile?.id ?? null; },
     get status() { return status; },

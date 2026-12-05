@@ -27,6 +27,7 @@ DWR.ProfileDialog = (function () {
           <section data-profile-view="unavailable" hidden>
             <p class="scr-profile-mode">Гостевой режим</p>
             <p>Облачные профили здесь недоступны. Ваш прогресс хранится в этом браузере.</p>
+            ${DWR.CloudProfile.hostedGameUrl ? `<a class="btn btn-gold" href="${DWR.CloudProfile.hostedGameUrl}">Открыть игру с профилем</a>` : ""}
           </section>
 
           <section data-profile-view="login" hidden>
