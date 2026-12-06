@@ -66,7 +66,8 @@ DWR.Audio = (function () {
     rift: "evening-of-chaos.mp3",
     dragonCity: "clash-defiant.mp3",
     swamp: "rpg-the-graveyard.mp3",
-    ancientMagic: "call-of-the-void.mp3"
+    ancientMagic: "call-of-the-void.mp3",
+    frostPass: "the-wraiths-of-winter.mp3"
   };
   // Атрибуция из assets/out/music/CREDITS.txt доступна и при запуске игры без сервера.
   const musicCredits = [
@@ -87,7 +88,9 @@ DWR.Audio = (function () {
     { file: "rpg-the-graveyard.mp3", title: "RPG - The Graveyard", author: "HitCtrl",
       url: "https://opengameart.org/content/rpg-the-graveyard", license: "CC BY 3.0" },
     { file: "call-of-the-void.mp3", title: "Call of the Void", author: "Music by Mega Pixel Music Lab",
-      url: "https://opengameart.org/content/call-of-the-void", license: "CC BY 4.0" }
+      url: "https://opengameart.org/content/call-of-the-void", license: "CC BY 4.0" },
+    { file: "the-wraiths-of-winter.mp3", title: "The Wraiths of Winter", author: "HitCtrl",
+      url: "https://opengameart.org/content/fantasy-music-the-wraiths-of-winter", license: "CC BY 3.0" }
   ];
   const creditsByFile = new Map(musicCredits.map(credit => [credit.file, credit]));
   const music = new Map(), samples = new Map(), played = new Map();

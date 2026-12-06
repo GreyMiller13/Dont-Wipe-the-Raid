@@ -76,6 +76,12 @@ DWR.Run = (function () {
     dispel: ["Рассеивание", "#a8f2f0", "M3 17 19 3m-4 0h4v4M5 7l2 3m10 4 3 2M8 19l1 2"],
     massHeal: ["Массовое восстановление", "#ffeab3", "M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z"],
     fireTornado: ["Огненный смерч", "#ffae62", "M3 5c0 5 18 5 18 0M6 11c0 5 12 5 12 0M9 17c0 4 6 4 6 0"],
+    frostBolt: ["Ледяной шар", "#83dfff", null],
+    packCall: ["Призыв стаи", "#f6d697", "M4 20l5-8 3 2 3-2 5 8M7 6l3 2m4 0 3-2m-5-3v4"],
+    yetiRoar: ["Оглушающий рёв", "#deb2f7", "M3 10h4l5-5v14l-5-5H3zm13-2q4 4 0 8m3-11q7 7 0 14"],
+    yetiSlam: ["Удар о землю", "#ffac80", "M4 9l4-6 7 5-4 5zM13 11l7 8-2 2-7-8M3 16l3-1m1 5 2-2"],
+    iceVortex: ["Ледяной вихрь", "#b0c7ff", "M3 5c0 5 18 5 18 0M6 11c0 5 12 5 12 0M9 17c0 4 6 4 6 0"],
+    iceBreath: ["Ледяное дыхание", "#7af5e6", "M20 11l-5 2-4-4-4 1-3-4m15 8-6 2-7-2-3 2m15 0-4 4H9"],
     riftBoulder: ["Бросок валуна", "#e1ccaf", "M3 15l4-8 8-3 6 7-2 8-9 2zM7 7l4 7 8 5m-8-5 10-3"],
     riftPetrify: ["Окаменение", "#e1ccaf", "M3 20V9l7-6 8 2 3 7v8zM10 3l-1 9 5 8m-5-8 9-7"],
     riftBurrow: ["Уход под землю", "#ffb077", "M3 20h18M12 3v12m-5-5 5 5 5-5"],
@@ -143,6 +149,7 @@ DWR.Run = (function () {
     howl: "howl", freeze: "freeze", thaw: "thaw", summon: "summon", raise: "summon", dispel: "dispel",
     massHeal: "massHeal", bombImpact: "bombImpact", noiseBombImpact: "noiseBombImpact",
     furnaceInterrupt: "guard", shieldBroken: "armorBreak", sealDeathBurst: "bombImpact",
+    armorShatter: "armorBreak", yetiRoar: "howl", yetiSlam: "smash", frostBoltImpact: "freeze",
     silverSentinelDash: "swing", silverSentinelBeam: "beam", silverSentinelDischarge: "smash", silverSentinelRestore: "thaw"
   };
   const STATUS_SOUNDS = { orcWarCry: "warCry", orcGuard: "guard", kragRage: "armorBreak", sacrifice: "sacrifice" };
@@ -157,6 +164,7 @@ DWR.Run = (function () {
   }
 
   function start(location = "dungeon", treasureOnly = false) {
+    if (treasureOnly && !DWR.State.treasureAvailable(location)) return false;
     const sim = DWR.Sim.createRun();
     const tempPanel = DWR.State.data.panel.map(id => id === "potion" && sim.potionsLeft === 0 ? null : id);
     const seq = roomSeq(location, treasureOnly);
@@ -176,6 +184,7 @@ DWR.Run = (function () {
     };
     DWR.State.beginRaid(location, treasureOnly);
     loadRoom(0);
+    return true;
   }
 
   function curRoom() { return DWR.CONFIG.rooms[R.seq[R.roomIdx]]; }
@@ -195,7 +204,8 @@ DWR.Run = (function () {
   function deathProgress(unit) {
     const since = R.deaths.get(unit);
     const duration = unit.def?.death?.duration ?? unit.def?.fall?.duration ??
-      ({ ranger: 0.55, priest: 0.8, warrior: 0.59 }[unit.id] ?? 0.43);
+      (DWR.FrostPassSprites?.has(unit.kind) ? DWR.FrostPassSprites.deathDuration(unit)
+        : ({ ranger: 0.55, priest: 0.8, warrior: 0.59 }[unit.id] ?? 0.43));
     return since === undefined ? 1 : Math.min(1, (R.time - since) / duration);
   }
 
@@ -205,6 +215,7 @@ DWR.Run = (function () {
 
   const keepsCorpse = unit => !unit.alive && !unit.despawned && (unit.def?.city ||
     unit.kind === "swampKnight" || unit.kind === "swampVampire" ||
+    DWR.FrostPassSprites?.has(unit.kind) ||
     unit.def?.fall && DWR.AncientMagicMotion.has(unit.kind));
   const hasSwampFall = unit => !unit.alive && !unit.despawned && unit.def?.motion?.[0]?.startsWith("swamp") && !unit.boss;
   function hasFinishingDeath() {
@@ -304,6 +315,7 @@ DWR.Run = (function () {
 
   // --- Дроп лута за убийство ---
   function dropLoot(e) {
+    if (e.noLoot || e.kind === "whiteWolfAdd") return;
     const loot = DWR.CONFIG.loot, stats = R.sim.stats;
     const local = locationLoot();
     const piles = e.boss ? 8 : 4;
@@ -462,6 +474,15 @@ DWR.Run = (function () {
       if (ancientEffect) {
         R.auras.push(ancientEffect);
       }
+      else if (f.type === "armorShatter" || f.type === "yetiRoar" || f.type === "yetiSlam" || f.type === "frostBoltImpact" ||
+          f.type === "tornadoHit" && f.kind === "iceVortex") {
+        const duration = f.type === "armorShatter" ? 0.9 : 0.62;
+        const caster = f.unit ?? f.caster;
+        const key = f.type === "frostBoltImpact" ? "frostBolt" : f.kind ?? f.type;
+        const color = f.type === "armorShatter" ? "#ffe2a9" : CAST_ART[key][1];
+        R.auras.push({ ...f, frostPassFx: true, color, duration, t: duration });
+        if (f.type === "armorShatter" && caster) floater(caster.x, FLOOR - caster.h * 0.63, "Броня разбита", color);
+      }
       else if (f.type === "sentinelArmorBroken") floater(f.x, FLOOR - f.caster.h * 0.65, "Броня пробита", "#a8dfff");
       else if (f.type === "fireImpact") R.explosions.push({ x: f.x, y: FLOOR + f.y, t: 0 });
       else if (f.type === "meleeImpact") R.meleeImpacts.push({ ...f, t: 0, art: MELEE_ART[f.blocked ? "guard" : f.kind] });
@@ -486,7 +507,7 @@ DWR.Run = (function () {
         for (const unit of f.minions) {
           if (unit.flanking) floater(unit.x, FLOOR - unit.h - 16, "В тылу", "#e6ceff");
         }
-        const summonArt = CAST_ART[f.caster.def.swamp ? "swampSummon" : "summon"];
+        const summonArt = CAST_ART[f.caster.kind === "whiteWolf" ? "packCall" : f.caster.def.swamp ? "swampSummon" : "summon"];
         floater(f.caster.x, FLOOR - f.caster.h + 18, summonArt[0], summonArt[1]);
       }
       else if (f.type === "raise") {
@@ -522,11 +543,11 @@ DWR.Run = (function () {
         R.auras.push({ ...f, spellEffect: f.type, duration, t: duration });
       }
       else if (f.type === "hurt") {
-        R.flash.set(f.unit, 0.18);
+        if (f.kind !== "frostPassCold") R.flash.set(f.unit, 0.18);
         const effect = DWR.CONFIG.effects[f.kind === "frost" ? "frozen" : f.kind];
         const amount = Number.isInteger(f.amount) ? f.amount : f.amount.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
         floater(f.unit.x, FLOOR - f.unit.h - 8 - DWR.Sim.airLift(f.unit), (f.critical ? "Крит " : "") + "−" + amount,
-          effect?.color ?? (f.kind === "armor" ? "#a8cce7" : f.critical ? "#ffd092" : "#e88"));
+          effect?.color ?? (f.kind === "frostPassCold" ? "#9bd8f8" : f.kind === "armor" ? "#a8cce7" : f.critical ? "#ffd092" : "#e88"));
       }
       else if (f.type === "heal") {
         R.auras.push({ unit: f.unit, t: 0.9, potion: f.potion });
@@ -627,7 +648,7 @@ DWR.Run = (function () {
     if (target?.def.dragon) {
       // Летящего перед боссом дракончика можно выбрать поверх его широкой области.
       target = R.sim.enemies.find(e => !e.def.dragon && underCursor(e)) ?? target;
-    } else if (target && DWR.AncientMagicMotion.has(target.kind)) {
+    } else if (target && (DWR.AncientMagicMotion.has(target.kind) || DWR.FrostPassSprites?.has(target.kind))) {
       // При перекрытии фигур выбираем ту, которую сцена рисует поверх остальных.
       for (const e of R.sim.enemies) {
         if (underCursor(e) && DWR.Sim.bypassFloorOffset(e) >= DWR.Sim.bypassFloorOffset(target)) target = e;
@@ -641,6 +662,10 @@ DWR.Run = (function () {
 
   function isUnitTarget(p, unit) {
     const ground = FLOOR + DWR.Sim.bypassFloorOffset(unit) - DWR.Sim.spikeElevation(unit).lift - DWR.Sim.airLift(unit);
+    if (DWR.FrostPassSprites?.has(unit.kind)) {
+      const { left, right, top, bottom } = DWR.FrostPassSprites.targetBounds(unit);
+      return p.x > left && p.x < right && p.y > ground + top && p.y < ground + bottom;
+    }
     if (unit.def?.dragon) {
       return p.x > unit.x - unit.h * 0.63 && p.x < unit.x + unit.h * 1.22 &&
         p.y > ground - unit.h - 10 && p.y < ground + 10;
@@ -878,6 +903,8 @@ DWR.Run = (function () {
     ctx.translate(BOARD.x, BOARD.y);
     ctx.scale(BOARD.scale, BOARD.scale);
     drawRoom(ctx);
+    const cold = curRoom().coldDps && R.phase === "room" && DWR.Sim.inBattle(R.sim) && !R.sim.over ? curRoom().coldDps : 0;
+    if (cold > 0) DWR.FrostPassMotion.drawCold(ctx, cold, CV().w, CV().h, R.time, reducedMotion.matches);
     // Бой и ввод используют одну систему координат, фон остаётся привязан к рамке комнаты.
     ctx.save();
     ctx.translate(0, roomFloorOffset());
@@ -893,16 +920,27 @@ DWR.Run = (function () {
     drawUnits(ctx);
     for (const enemy of R.sim.enemies) {
       if (enemy.def.dragon) DWR.CityMotion.drawDragonFire(ctx, DWR.Assets.img, enemy, FLOOR);
+      if (enemy.alive && enemy.attack?.frostMove === "iceBreath" && enemy.attack.hit) {
+        DWR.FrostPassMotion.drawBreath(ctx, enemy.attack, FLOOR, R.time, reducedMotion.matches);
+      }
       if (enemy.kind === "silverSentinel") {
         const floor = FLOOR + DWR.Sim.bypassFloorOffset(enemy) - DWR.Sim.airLift(enemy);
         DWR.AncientMagicMotion.drawSilverAttackFx(ctx, DWR.Assets.img, enemy, floor, CV().w);
       }
     }
-    for (const tornado of R.sim.tornadoes) drawFireTornado(ctx, tornado);
+    for (const tornado of R.sim.tornadoes) {
+      if (tornado.kind === "iceVortex") DWR.FrostPassMotion.drawVortex(ctx, tornado, FLOOR, CV().w, R.time, reducedMotion.matches);
+      else drawFireTornado(ctx, tornado);
+    }
     drawCastBars(ctx);
     drawLoot(ctx);
     drawFx(ctx);
     ctx.restore();
+    if (cold > 0) {
+      box(ctx, 22, 18, 163, 28, "#102630dc", "#81c4e6", 6);
+      drawSnowflake(ctx, 37, 32, 7, "#b9ecff", 1.4);
+      text(ctx, `Стужа −${cold.toLocaleString("ru-RU")} ОЗ/с`, 53, 37, "600 13px", "#e1f7ff");
+    }
     drawFade(ctx);
     ctx.restore();
 
@@ -933,6 +971,7 @@ DWR.Run = (function () {
         : !battle && hasFallingBoss() ? "Босс повержен"
         : !battle && hasFinishingDeath() ? "Завершение боя"
         : !battle && warrior.alive && warrior.returnToFormation ? "Отряд перестраивается"
+        : !battle && R.sim.tornadoes.some(tornado => tornado.kind === "iceVortex") ? "Ледяной вихрь ещё действует"
         : R.sim.tornadoes.some(tornado => !tornado.caster.id) && !battle ? "Огненный вихрь ещё действует"
         : storyLoot ? LOOT_ART[storyLoot.type].prompt
         : curRoom().chest ? (chestLocked() ? "Сундук заперт" : "Откройте сундук") : "Бой в комнате";
@@ -1031,7 +1070,7 @@ DWR.Run = (function () {
   }
 
   const showsBossName = e => e.boss && (e.def.spritePoses || e.def.motion || e.def.rift || e.def.dragon ||
-    DWR.AncientMagicMotion.has(e.kind));
+    DWR.AncientMagicMotion.has(e.kind) || DWR.FrostPassSprites?.has(e.kind));
 
   function drawUnits(ctx) {
     const sim = R.sim;
@@ -1057,6 +1096,7 @@ DWR.Run = (function () {
     const visible = DWR.Sim.targetable(e);
     const airLift = DWR.Sim.airLift(e);
     const ancient = DWR.AncientMagicMotion.has(e.kind);
+    const frostPass = DWR.FrostPassSprites?.has(e.kind);
     const silver = e.kind === "silverSentinel";
     const silverFalling = silver && !e.alive && p.poseT < e.def.death.land;
     if (e.def.dragon) {
@@ -1067,11 +1107,20 @@ DWR.Run = (function () {
       if (airLift) ctx.globalAlpha *= 0.58;
       shadow(ctx, e.x, e.h * (silver || e.kind === "bronzeSentinel" ? 0.36 : 0.26));
       ctx.restore();
+    } else if (frostPass && (visible || keepsCorpse(e))) {
+      ctx.save();
+      if (e.kind === "iceSpirit") ctx.globalAlpha *= e.alive ? 0.58 : 0.58 * (1 - p.poseT);
+      const radius = e.kind === "whiteWolf" || e.kind === "whiteWolfAdd" ? e.h * 0.45 : e.h * 0.25;
+      standingShadow(ctx, e.x, radius, radius * 0.8);
+      ctx.restore();
     } else if (visible || !e.alive && e.def.city) shadow(ctx, e.x, e.h * 0.22);
     const outlined = R.hoverTarget === e, flash = (R.flash.get(e) || 0) / 0.18;
     ctx.save();
     if (e.appearT > 0) ctx.globalAlpha = 1 - e.appearT / 0.4;
-    if (ancient) {
+    if (frostPass) {
+      DWR.FrostPassSprites.draw(ctx, DWR.Assets.img, e, { floor: FLOOR - airLift, time: R.time,
+        death: p.poseT, flash, outlined, reduce: reducedMotion.matches || R.phase === "fadein" });
+    } else if (ancient) {
       DWR.AncientMagicMotion.draw(ctx, DWR.Assets.img, e, { ...p, floor: FLOOR, lift: airLift,
         time: R.time, flash, outlined });
     } else {
@@ -1086,7 +1135,8 @@ DWR.Run = (function () {
     }
     ctx.restore();
     if (visible || p.pose === "burrow") {
-      const height = (p.pose === "stone" ? e.h * 0.72 : DWR.ForgeMotion.howlGeometry(e).height) + airLift;
+      const height = (frostPass ? DWR.FrostPassSprites.height(e)
+        : p.pose === "stone" ? e.h * 0.72 : DWR.ForgeMotion.howlGeometry(e).height) + airLift;
       const barY = FLOOR - height - (e.maxArmor ? 20 : 12);
       const width = e.def.dragon ? 150 : e.def.swamp || silver ? 132 : e.maxArmor ? 116 : 74;
       ctx.save();
@@ -1106,7 +1156,7 @@ DWR.Run = (function () {
         }
       }
       ctx.restore();
-    } else if (!silver && e.def.death && p.poseT < 1) drawBossDeathFx(ctx, e, p.poseT);
+    } else if (!silver && !frostPass && e.def.death && p.poseT < 1) drawBossDeathFx(ctx, e, p.poseT);
   }
 
   function drawHeroUnit(ctx, h) {
@@ -1151,6 +1201,8 @@ DWR.Run = (function () {
       if (barrier) drawHealBarrier(ctx, h, barrier);
       const ice = h.effects.get("frozen");
       if (ice) drawIceBlock(ctx, h.x, h.h, Math.min(1, (ice.duration - ice.left) / ICE_GROW));
+      const frostbite = h.effects.get("frostbite");
+      if (frostbite) DWR.FrostPassMotion.drawFrostbite(ctx, h, frostbite, FLOOR, R.time, reducedMotion.matches);
       if (h.effects.has("burning") || h.effects.has("ember") || h.effects.has("whelpBurn") || h.effects.has("riftBurn") ||
           h.effects.has("riftCloakBurn")) drawBurning(ctx, h);
       ctx.restore();
@@ -1166,17 +1218,20 @@ DWR.Run = (function () {
       if (!e.deathBurst && (!e.alive || !e.furnaceCast && !e.ritual && (!attack || finished))) continue;
       const ancient = DWR.AncientMagicMotion.has(e.kind);
       const key = e.deathBurst ? "sealDeathBurst" : e.furnaceCast ? "furnace" : e.ritual ? (e.def.swamp ? "swampSummon" : e.ritual.kind)
-        : DWR.AncientMagicMotion.attackKey(e) ?? DWR.Sim.specialAttackKey(e);
+        : attack?.frostMove ?? DWR.AncientMagicMotion.attackKey(e) ?? DWR.Sim.specialAttackKey(e);
       if (!CAST_ART[key]) continue;
       const progress = Math.min(1, e.deathBurst ? e.deathBurst.elapsed / e.def.deathBurst.windup
         : e.furnaceCast ? e.furnaceCast.elapsed / e.def.furnace.duration
         : e.ritual ? e.ritual.t / e.ritual.duration : attack.t / attack.windup);
       const x = Math.max(8, Math.min(e.x - total / 2, CV().w - total - 8));
       const aboveName = showsBossName(e) ? 23 : 0;
-      const height = DWR.ForgeMotion.howlGeometry(e).height + (ancient ? DWR.Sim.airLift(e) : 0);
-      let y = Math.max(6, FLOOR - height - (e.effects.size ? 77 : 47) - aboveName);
-      while (y > 6 && rows.some(row => Math.abs(row.y - y) < iconSize + 4 && Math.abs(row.x - x) < total + 4)) {
-        y = Math.max(6, y - iconSize - 4);
+      const frostPass = DWR.FrostPassSprites?.has(e.kind);
+      const height = (frostPass ? DWR.FrostPassSprites.height(e) : DWR.ForgeMotion.howlGeometry(e).height) +
+        (frostPass || ancient ? DWR.Sim.airLift(e) : 0);
+      const minY = frostPass ? Math.max(6, 6 - roomFloorOffset()) : 6;
+      let y = Math.max(minY, FLOOR + (frostPass ? DWR.Sim.bypassFloorOffset(e) : 0) - height - (e.effects.size ? 77 : 47) - aboveName);
+      while (y > minY && rows.some(row => Math.abs(row.y - y) < iconSize + 4 && Math.abs(row.x - x) < total + 4)) {
+        y = Math.max(minY, y - iconSize - 4);
       }
       rows.push({ x, y });
       const details = e.furnaceCast ? " · " + Math.ceil(e.furnaceCast.remaining)
@@ -1337,7 +1392,7 @@ DWR.Run = (function () {
           ctx.moveTo(x + 15, y + 4); ctx.lineTo(x + 7, y + 15); ctx.lineTo(x + 13, y + 15);
           ctx.lineTo(x + 11, y + 23); ctx.lineTo(x + 20, y + 11); ctx.lineTo(x + 14, y + 11);
           ctx.closePath(); ctx.fill();
-        } else if (status.id === "frozen") {
+        } else if (status.id === "frozen" || status.id === "frostbite") {
           drawSnowflake(ctx, x + size / 2, y + size / 2, 9, border, 2);
         } else if (STATUS_PATH[status.id]) {
           ctx.save();
@@ -1382,6 +1437,7 @@ DWR.Run = (function () {
         drawHowlWave(ctx, x, FLOOR + y, phase, true);
       }
       const attack = e.attack, target = attack?.lockedTarget;
+      if (attack?.frostMove && !attack.hit) drawFrostPassThreat(ctx, e, attack);
       if (target?.alive && !attack.hit && (attack.stunning || attack.projectile === "firebolt")) {
         const strength = Math.max(0, Math.min(1, attack.t / attack.windup));
         ctx.save();
@@ -1402,7 +1458,7 @@ DWR.Run = (function () {
       }
     }
     for (const { alive, attack, x: enemyX, facing, def } of R.sim.enemies) {
-      if (!alive || !attack || attack.hit || !(attack.heavy || attack.wave || attack.party)) continue;
+      if (!alive || !attack || attack.hit || attack.frostMove || !(attack.heavy || attack.wave || attack.party)) continue;
       const k = attack.t / attack.windup;
       const direction = Math.sign(attack.targetX - enemyX) || facing;
       const range = attack.wave?.range ?? 0;
@@ -1425,6 +1481,59 @@ DWR.Run = (function () {
     ctx.beginPath();
     ctx.ellipse(x, FLOOR + 2, (radius - 1) * progress, 21 * progress, 0, 0, Math.PI * 2);
     ctx.strokeStyle = "#ffd092"; ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFrostPassThreat(ctx, enemy, attack) {
+    const key = attack.frostMove;
+    const color = CAST_ART[key][1];
+    const charge = Math.max(0, Math.min(1, attack.t / attack.windup));
+    const ground = FLOOR + DWR.Sim.bypassFloorOffset(enemy);
+    const target = attack.lockedTarget;
+    if (key === "packCall") {
+      for (const x of attack.spawnPoints) drawAncientArea(ctx, x, FLOOR, 40, color, charge);
+      drawAncientArea(ctx, enemy.x, ground, enemy.h * 0.48, color, charge);
+    } else if (key === "yetiRoar") {
+      for (const hero of Object.values(R.sim.heroes)) {
+        if (hero.alive) drawAncientArea(ctx, hero.x, FLOOR + DWR.Sim.bypassFloorOffset(hero), 39, color, charge);
+      }
+    } else if (key === "yetiSlam") {
+      const { originX, reach } = attack;
+      const left = Math.max(0, originX - reach), right = Math.min(CV().w, originX + reach);
+      drawFrostDirection(ctx, originX, left, -1, color, charge);
+      drawFrostDirection(ctx, originX, right, 1, color, charge);
+      drawAncientArea(ctx, originX, FLOOR, 35, color, charge);
+    } else if (key === "iceVortex" || key === "iceBreath") {
+      const { originX, reach, direction } = attack;
+      drawFrostDirection(ctx, originX, Math.max(0, Math.min(CV().w, originX + direction * reach)), direction, color, charge);
+    } else if (key === "frostBolt") {
+      const bolt = DWR.FrostPassMotion.boltOrigin(enemy);
+      const y = ground + bolt.y - DWR.Sim.airLift(enemy);
+      const endX = target?.x ?? attack.targetX;
+      const endY = target ? FLOOR + DWR.Sim.bypassFloorOffset(target) - target.h * 0.52 : FLOOR + attack.targetY;
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = 2;
+      ctx.globalAlpha *= 0.24 + 0.55 * charge;
+      ctx.setLineDash([6, 9]);
+      ctx.beginPath(); ctx.moveTo(bolt.x, y); ctx.lineTo(endX, endY); ctx.stroke();
+      ctx.restore();
+      DWR.FrostPassMotion.drawBolt(ctx, bolt.x, y, Math.atan2(endY - y, endX - bolt.x), charge);
+      if (target?.alive) drawAncientArea(ctx, target.x, FLOOR + DWR.Sim.bypassFloorOffset(target), 38, color, charge);
+    }
+  }
+
+  function drawFrostDirection(ctx, originX, endX, direction, color, charge) {
+    const radius = Math.max(1, Math.abs(endX - originX) / 2);
+    drawAncientArea(ctx, (originX + endX) / 2, FLOOR, radius, color, charge);
+    ctx.save();
+    ctx.globalAlpha *= 0.25 + 0.75 * charge;
+    ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const step = Math.max(37, radius / 5);
+    for (let distance = 21; distance < 2 * radius - 5; distance += step) {
+      const x = originX + direction * distance;
+      ctx.beginPath(); ctx.moveTo(x - direction * 7, FLOOR - 1); ctx.lineTo(x, FLOOR + 4);
+      ctx.lineTo(x - direction * 7, FLOOR + 9); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1492,16 +1601,17 @@ DWR.Run = (function () {
 
   function drawSummonCircle(ctx, unit) {
     const phase = 1 - unit.appearT / 0.4;
+    const wolves = unit.kind === "whiteWolfAdd";
     ctx.save();
     ctx.globalAlpha = 1 - 0.8 * phase;
     ctx.beginPath();
     ctx.ellipse(unit.x, FLOOR + 1, 26 + phase * 29, 8 + phase * 7, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#6a3fbc70"; ctx.fill();
-    ctx.strokeStyle = "#d0a5ff"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = wolves ? "#9c7d4270" : "#6a3fbc70"; ctx.fill();
+    ctx.strokeStyle = wolves ? CAST_ART.packCall[1] : "#d0a5ff"; ctx.lineWidth = 3; ctx.stroke();
     for (let i = 0; i < 6; i++) {
       const x = unit.x - 33 + i * 13;
       const y = FLOOR - 9 - phase * (42 + (i % 3) * 17);
-      ctx.fillStyle = i % 2 ? "#b98bff" : "#9daeea";
+      ctx.fillStyle = wolves ? "#f6dda9" : i % 2 ? "#b98bff" : "#9daeea";
       ctx.fillRect(x, y, 4, 5);
     }
     ctx.restore();
@@ -1854,6 +1964,10 @@ DWR.Run = (function () {
       return DWR.AncientMagicMotion.releasePoint(caster, kind, 0, attack.startX, facing);
     }
     const source = { kind: caster.kind, h: caster.h, x: attack.startX, facing };
+    if (kind === "frostBolt") {
+      const { x, y } = DWR.FrostPassMotion.boltOrigin(source);
+      return { x, y: y + DWR.Sim.bypassFloorOffset(caster) - DWR.Sim.airLift(caster) };
+    }
     if (kind === "riftFireball" || kind === "riftBoulder") {
       return DWR.RiftMotion.projectileOrigin({ ...source, y: 0 }, kind === "riftFireball" ? "fireball" : "boulder");
     }
@@ -1879,7 +1993,9 @@ DWR.Run = (function () {
     const dx = shot.x - start.x, dy = shot.y - start.y;
     const x = start.x + dx * k, y = FLOOR + start.y + dy * k - arc * 4 * k * (1 - k);
     const angle = Math.atan2(dy - arc * 4 * (1 - 2 * k), dx);
-    if (kind === "dryadSpore") {
+    if (kind === "frostBolt") {
+      DWR.FrostPassMotion.drawBolt(ctx, x, y, angle);
+    } else if (kind === "dryadSpore") {
       DWR.AncientMagicMotion.drawSpore(ctx, x, y, angle, shot.t - shot.windup);
     } else if (kind === "sealBeam") {
       DWR.AncientMagicMotion.drawSealBeam(ctx, x, y, angle, k);
@@ -2325,6 +2441,7 @@ DWR.Run = (function () {
     for (const wave of R.sim.groundWaves) {
       if (wave.kind === "smash") drawSmashWave(ctx, wave);
       else if (wave.kind === "claw") drawClawWave(ctx, wave);
+      else if (wave.kind === "yetiSlam") DWR.FrostPassMotion.drawSlamWave(ctx, wave, FLOOR);
     }
     for (const { x, y, t } of R.explosions)
       drawFireFrame(ctx, "fireball-impact", t / EXPLOSION_SECONDS, x, y, 45, 41);
@@ -2333,6 +2450,8 @@ DWR.Run = (function () {
       // лечение — мягкое свечение вокруг героя (не глухая плашка поверх спрайта)
       if (a.ancientFx) {
         DWR.AncientMagicMotion.drawEffect(ctx, a, FLOOR);
+      } else if (a.frostPassFx) {
+        DWR.FrostPassMotion.drawImpact(ctx, a, FLOOR, a.color);
       } else if (a.spellEffect) {
         drawSpellImpact(ctx, a);
       } else if (a.transfer) {

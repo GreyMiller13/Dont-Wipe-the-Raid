@@ -18,6 +18,7 @@ DWR.skillRankPrice = (node, rank) => {
   return node.prices?.[rank - 1] ?? Math.round(node.base * node.mul ** (rank - 1) * (1 + Math.max(0, rank - 2) * 0.10));
 };
 const forgeEnemy = stats => ({ ...stats, hp: stats.hp * 1.2, dmg: stats.dmg * 1.2 });
+const frostPass = DWR.FrostPass ?? require("./frost-pass.js");
 const drakonidScale = 1.25;
 const riftEarth = {
   hp: 189, dmg: 22, interval: 2.72, sizeMul: 1.06, speed: 119, stopRange: 116, formationGap: 23,
@@ -56,8 +57,11 @@ DWR.CONFIG = {
       progress: "swampDone", unlockAfter: "dragonCity", loadOnSelect: true, continueOnWin: true,
       loot: { normal: 11, boss: 180, chest: 200 } },
     ancientMagic: { name: "Древняя магия", rooms: Array.from({ length: 11 }, (_, i) => 78 + i), treasure: 89,
-      progress: "ancientMagicDone", unlockAfter: "swamp", loadOnSelect: true,
-      loot: { normal: 12, boss: 200, chest: 220 } }
+      progress: "ancientMagicDone", unlockAfter: "swamp", loadOnSelect: true, continueOnWin: true,
+      loot: { normal: 12, boss: 200, chest: 220 } },
+    frostPass: { name: "Снежный перевал", rooms: Array.from({ length: 10 }, (_, i) => 90 + i), treasure: 100,
+      progress: "frostPassDone", unlockAfter: "ancientMagic", loadOnSelect: true,
+      loot: { normal: 13, boss: 230, chest: 250 } }
   },
   rooms: [
     { id: 1, art: "dungeon-entry", enemies: ["goblinW", "goblinW"] },
@@ -150,7 +154,8 @@ DWR.CONFIG = {
     { id: 87, art: "ancient-magic-09", floorY: 508, tier: 3, enemies: ["bronzeSentinel", "bronzeSentinel", "sealKeeper"] },
     { id: 88, art: "ancient-magic-10", floorY: 508, tier: 4, enemies: ["bronzeSentinel", "sealKeeper", "sealKeeper"] },
     { id: 89, art: "ancient-magic-11", floorY: 468, boss: true, enemies: ["silverSentinel"] },
-    { id: 90, art: "ancient-magic-12", floorY: 524, contactShadows: true, chest: true, enemies: [] }
+    { id: 90, art: "ancient-magic-12", floorY: 524, contactShadows: true, chest: true, enemies: [] },
+    ...frostPass.rooms
   ],
   enemyGrowthPerRoom: 0.15, // m = 1 + 0.15*(боевая комната - 1)
 
@@ -165,6 +170,7 @@ DWR.CONFIG = {
 
   // --- Монстры ---
   enemies: {
+    ...frostPass.enemies,
     goblinW:    { name: "Гоблин-воин",  hp: 30, dmg: 6, interval: 1.8, ranged: false, sizeMul: 1.0,
                   motion: ["goblinW"], fall: { duration: 0.66 },
                   attack: { windup: 0.42, recovery: 0.33 } },
@@ -323,6 +329,7 @@ DWR.CONFIG = {
     cloak: { initial: 10, cooldown: 21, windup: 1.43, recovery: 0.46, cast: "riftCloak" }
   },
   effects: {
+    frostbite: { name: "Обморожение", duration: 4, tickSec: 1, healthFraction: 0.015, dispelPriority: 3, color: "#91deff" },
     healWard: { name: "Покров света", damageTakenMultiplier: 0.86, dispelBuff: true, icon: "icon-heal.png" },
     hunterMark: { name: "Метка охотника", color: "#ff6a65", icon: "skills/hunterMark.webp" },
     healBarrier: { name: "Последний свет", duration: 3, dispelBuff: true, color: "#c9e9ff" },

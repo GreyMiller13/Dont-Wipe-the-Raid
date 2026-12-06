@@ -19,14 +19,16 @@ DWR.Sim = (function () {
   const controlled = unit => stunned(unit) || unit.effects.has("frozen") || unit.effects.has("riftImpaled");
   const arrowShots = new Set(["arrow", "enemyArrow", "multi", "precise"]);
   const bossSpecialAttacks = new Set(["smash", "stunStrike", "dragonPaw", "dragonBreath", "swampMark", "swampVolley",
-    "silverSentinelBeam", "silverSentinelDischarge"]);
+    "silverSentinelBeam", "silverSentinelDischarge", "iceVortex", "iceBreath"]);
   const areaAttacks = new Set(["smash", "claw", "clawWave", "riftFireball", "dragonBreath", "swampVolley", "swampSmash",
     "dryadSpore", "dryadVines", "sentinelDischarge", "sentinelBreath", "sealDeathBurst",
-    "silverSentinelBeam", "silverSentinelDischarge"]);
+    "silverSentinelBeam", "silverSentinelDischarge", "yetiSlam", "iceVortex", "iceBreath"]);
   const attackSkills = { fire: "fireball", slash: "powerStrike", multi: "multishot", precise: "preciseShot" };
   const targetedRiftMoves = new Set(["melee", "boulder", "fireball", "spike"]);
   const canRaise = kind => kind === "skeletonW" || kind === "skeletonA";
   const isSummonedWhelp = enemy => enemy.kind === "black-whelp" && enemy.summonedBy !== undefined;
+  const iceFrenzy = enemy => enemy.iceElemental?.phase === "frenzy" ? enemy.def.iceElemental.frenzy : null;
+  const enemySpeed = enemy => (enemy.def.speed ?? 170) * (iceFrenzy(enemy)?.speedMul ?? 1);
   const acceptsFire = enemy => enemy.def.fireDamageMultiplier !== 0;
   const reflectsDamage = enemy => enemy?.effects.has("swampReflect");
   const bombChargeKey = id => id === "noiseBomb" ? "noiseBombsLeft" : "bombsLeft";
@@ -60,7 +62,7 @@ DWR.Sim = (function () {
     return {
       heroes, heroOrder: cfg.heroOrder.slice(),
       enemies: [], fx: [], events: [], attacks: [], groundWaves: [], tornadoes: [], bombThrows: [],
-      combatReports: [], combatRoom: null, fusion: null,
+      combatReports: [], combatRoom: null, fusion: null, coldDps: 0, coldT: 0,
       equipped, autoSkills, skillCooldowns: new Map(), over: null,
       potionsLeft: DWR.State.data.panel.includes("potion") ? st.potionStock : 0,
       bombsLeft: equipped.has("bomb") ? DWR.State.bombStock(st) : 0,
@@ -229,6 +231,8 @@ DWR.Sim = (function () {
     }]));
     run.combatRoom = { roomIndex, heroes };
     run.combatReports.push(run.combatRoom);
+    run.coldDps = room.coldDps ?? 0;
+    run.coldT = 0;
     for (const id of run.heroOrder) {
       const hero = run.heroes[id];
       if (hero.alive) {
@@ -269,7 +273,8 @@ DWR.Sim = (function () {
       h: Math.round(HERO_H * def.sizeMul * goblinScale),
       hp, maxHp: hp, dmg: def.dmg * multiplier, interval: def.interval,
       armor: def.armor ?? 0, maxArmor: def.armor ?? Math.round((def.guard?.armor ?? 0) * multiplier),
-      alive: true, atkT: 1.2 + index * 0.3, walking: !def.ranged && !def.dragon && !def.silverSentinel,
+      alive: true, atkT: 1.2 + index * 0.3,
+      walking: !def.ranged && !def.dragon && !def.silverSentinel && !DWR.FrostPass?.enemies[kind],
       walkDistance: 0, attack: null,
       effects: new Map(), buffT: def.buff?.initial ?? 0,
       guardT: def.guard?.initial ?? 0, stunStrikeT: def.stunStrike?.initial ?? 0,
@@ -294,7 +299,16 @@ DWR.Sim = (function () {
       cooldowns: Object.fromEntries(def.rift.moves.map(move => [move, riftMoveTiming(enemy, move).initial])),
       motion: null, hidden: false, nextFire: false
     };
-    if (def.fusionPart) enemy.noLoot = true;
+    if (def.iceElemental) {
+      enemy.iceElemental = { phase: "armored" };
+      enemy.frostMoves = { iceBreath: def.iceElemental.breath, iceVortex: def.iceElemental.vortex };
+    } else if (def.yetiRoar) enemy.frostMoves = { yetiRoar: def.yetiRoar, yetiSlam: def.yetiSlam };
+    else if (def.packCall) enemy.frostMoves = { packCall: def.packCall };
+    if (enemy.frostMoves) {
+      enemy.frostCooldowns = Object.fromEntries(Object.entries(enemy.frostMoves).filter(([, move]) => move.cooldown)
+        .map(([id, move]) => [id, move.initial + (move.stagger ?? 0) * index]));
+    }
+    if (def.fusionPart || def.noLoot) enemy.noLoot = true;
     return enemy;
   }
 
@@ -459,7 +473,7 @@ DWR.Sim = (function () {
     if (!vulnerable(e)) return false;
     if (skill === "fireball" || skill === "fireTornado") {
       if (!acceptsFire(e)) return false;
-      dmg *= e.def.fireDamageMultiplier ?? 1;
+      dmg *= iceFrenzy(e)?.fireDamageMultiplier ?? e.def.fireDamageMultiplier ?? 1;
     }
     if (critical) dmg *= C().critical.multiplier;
     dmg = effectMultiplier(e, "damageTakenMultiplier", dmg);
@@ -501,7 +515,8 @@ DWR.Sim = (function () {
           e.attack = null;
           run.fx.push({ type: "shieldBroken", unit: e });
         } else if (e.kind === "krag") grantStatus(run, e, "kragRage");
-        if (sentinel) startSilverSentinelDischarge(run, e);
+        if (e.iceElemental) enterIceFrenzy(run, e);
+        else if (sentinel) startSilverSentinelDischarge(run, e);
         else if (e.def.discharge && !e.discharged) startSentinelDischarge(run, e);
       }
       return false;
@@ -521,7 +536,7 @@ DWR.Sim = (function () {
         soundCue(run, "teleport", e.x);
       } else {
         if (e.rift) { e.attack = null; e.rift.motion = null; }
-        if (e.def.dragon || sentinel) e.attack = null;
+        if (e.def.dragon || sentinel || e.iceElemental || e.attack?.frostMove) e.attack = null;
         if (e.def.deathBurst) {
           e.attack = null;
           e.walking = false;
@@ -529,7 +544,7 @@ DWR.Sim = (function () {
           soundCue(run, "castLight", e.x);
         }
         run.events.push({ type: "kill", unit: e, boss: e.boss && !e.def.fusionPart });
-        grantDefeatResources(run);
+        if (!e.def.noLoot) grantDefeatResources(run);
       }
       return true;
     }
@@ -689,6 +704,18 @@ DWR.Sim = (function () {
     }
   }
 
+  function tickFrostPassCold(run, dt) {
+    if (!run.coldDps || !run.enemies.some(enemy => enemy.alive)) return;
+    run.coldT += dt;
+    while (!run.over && run.coldT + 1e-9 >= 1) {
+      run.coldT = Math.max(0, run.coldT - 1);
+      for (const id of run.heroOrder) {
+        const hero = run.heroes[id];
+        if (hero.alive) damageHero(run, hero, run.coldDps, "frostPassCold", "frostPassCold", hero, "frostPassCold");
+      }
+    }
+  }
+
   function interruptHero(run, hero, id, duration, source) {
     applyStatus(hero, id, duration, source);
     hero.attackPose = null;
@@ -696,6 +723,17 @@ DWR.Sim = (function () {
     // Уже выпущенные снаряды долетают. Отмечаем отмену в том числе внутри resolveAttacks.
     for (const attack of run.attacks) {
       if (attack.caster === hero && attack.startX === null) attack.cancelled = true;
+    }
+  }
+
+  function applyFrostEffects(run, hero, caster, { frostbiteChance, freezeChance, freezeDuration }) {
+    if (!hero.alive) return;
+    if (frostbiteChance && (frostbiteChance >= 1 || Math.random() < frostbiteChance)) {
+      grantStatus(run, hero, "frostbite", caster.kind);
+    }
+    if (freezeChance && (freezeChance >= 1 || Math.random() < freezeChance)) {
+      interruptHero(run, hero, "frozen", freezeDuration, caster.kind);
+      run.fx.push({ type: "freeze", unit: hero });
     }
   }
 
@@ -789,7 +827,8 @@ DWR.Sim = (function () {
       attack.y = 0;
     }
     if (attack.skillId) startSkillCooldown(run, attack.skillId);
-    const cue = attack.kind === "riftFireball" || attack.kind === "cityFireball" ? "firebolt"
+    const cue = attack.kind === "frostBolt" ? "frost"
+      : attack.kind === "riftFireball" || attack.kind === "cityFireball" ? "firebolt"
       : attack.kind === "riftBoulder" ? "swing"
       : attack.kind === "swampMark" || attack.kind === "swampVolley" || attack.kind === "sealBeam" ? "necroticOrb"
       : attack.kind === "dryadSpore" ? "swing" : attack.kind;
@@ -821,6 +860,15 @@ DWR.Sim = (function () {
         if (hero.alive) {
           interruptHero(run, hero, "frozen", undefined, attack.caster.kind);
           run.fx.push({ type: "freeze", unit: hero });
+        }
+        return false;
+      }
+      if (attack.kind === "frostBolt") {
+        const hero = attack.target;
+        if (hero.alive) {
+          run.fx.push({ type: "frostBoltImpact", unit: hero, x: attack.x, y: attack.y });
+          hitHero(run, hero, attack.damage, attack.caster, attack.kind);
+          applyFrostEffects(run, hero, attack.caster, attack.caster.def.attack);
         }
         return false;
       }
@@ -969,12 +1017,13 @@ DWR.Sim = (function () {
       const spacing = enemy.def.ranged ? 0.75 : 0.5;
       beginBypass(enemy, bypassDestination(blockers.at(-1), target, range, spacing));
     }
-    advanceBypass(enemy, enemy.def.speed ?? 170, dt);
+    advanceBypass(enemy, enemySpeed(enemy), dt);
     return true;
   }
 
   function specialAttackKey(unit) {
     const attack = unit.attack;
+    if (attack?.frostMove) return attack.frostMove;
     if (attack?.ancientMove) return attack.ancientMove;
     if (attack?.swampMove) return attack.swampMove;
     if (attack?.riftMove) return C().riftMoves[attack.riftMove]?.cast ?? null;
@@ -1008,7 +1057,8 @@ DWR.Sim = (function () {
       } else if (timer) {
         enemy[timer + "T"] = enemy.def[timer].cooldown ?? enemy.def[timer].everySec;
         interrupted = true;
-      } else if (special === "dragonBreath" || special === "dragonSummon" || enemy.attack.swampMove || enemy.attack.ancientMove) {
+      } else if (special === "dragonBreath" || special === "dragonSummon" || enemy.attack.swampMove ||
+          enemy.attack.ancientMove || enemy.attack.frostMove) {
         interrupted = true;
       }
       if (special || !enemy.boss) {
@@ -1025,9 +1075,12 @@ DWR.Sim = (function () {
 
   function advanceSpellProjectiles(run, dt) {
     run.tornadoes = run.tornadoes.filter(tornado => {
-      const { direction, caster, launch } = tornado;
+      const { direction, caster, launch, radius = 0, seconds = Infinity } = tornado;
       const edge = direction < 0 ? 0 : C().canvas.w;
-      const distance = Math.min(Math.abs(edge - tornado.x), tornado.speed * dt);
+      const elapsed = tornado.elapsed ?? 0;
+      const step = Math.min(dt, seconds - elapsed);
+      if (step <= 0) return false;
+      const distance = Math.min(Math.abs(edge - tornado.x), tornado.speed * step);
       let next = tornado.x + direction * distance;
       if (launch && launch.elapsed < launch.duration) {
         launch.elapsed += dt;
@@ -1039,15 +1092,16 @@ DWR.Sim = (function () {
       for (const unit of units) {
         if (!(caster.id ? vulnerable(unit) : unit.alive) || tornado.hit.has(unit) ||
             (unit.x - tornado.origin) * direction < 0 ||
-            (unit.x - tornado.x) * direction < -28 || (unit.x - next) * direction > 0) continue;
+            (unit.x - tornado.x) * direction < -Math.max(28, radius) || (unit.x - next) * direction > radius) continue;
         tornado.hit.add(unit);
         if (caster.id) hitEnemy(run, unit, tornado.damage, rollCritical(caster), caster, "fireTornado");
-        else hitHero(run, unit, tornado.damage, caster, "cityTornado");
-        run.fx.push({ type: "tornadoHit", unit });
+        else hitHero(run, unit, tornado.damage, caster, tornado.kind ?? "cityTornado");
+        run.fx.push({ type: "tornadoHit", unit, kind: tornado.kind });
         if (unit === shield) return false;
       }
       tornado.x = next;
-      return (edge - next) * direction > 0;
+      if (tornado.kind === "iceVortex") tornado.elapsed = elapsed + step;
+      return (edge - next) * direction > 0 && elapsed + step < seconds;
     });
     run.bombThrows = run.bombThrows.filter(bomb => {
       bomb.t += dt;
@@ -1105,7 +1159,8 @@ DWR.Sim = (function () {
           hitHero(run, hero, wave.damage, wave.caster, ability);
         }
         if (hero.alive && wave.stun) {
-          interruptHero(run, hero, "stunned", wave.stun, wave.field ? wave.caster.kind : undefined);
+          const source = wave.field || wave.kind === "yetiSlam" ? wave.caster.kind : undefined;
+          interruptHero(run, hero, "stunned", wave.stun, source);
           if (wave.field) hero.effects.get("stunned").caster = wave.caster;
         }
         if (hero.alive && wave.status) grantStatus(run, hero, wave.status, wave.caster.kind);
@@ -1502,6 +1557,20 @@ DWR.Sim = (function () {
     return gap >= 0 && gap <= enemy.def.dragon.paw.reach;
   }
 
+  function expandingBreathReach(age, reach, expand, active = Infinity) {
+    return reach * Math.min(1, Math.max(0, Math.min(age, active)) / expand);
+  }
+
+  function* breathTargets(run, attack, originX, direction, reach) {
+    for (const id of run.heroOrder) {
+      const hero = run.heroes[id];
+      const offset = (hero.x - originX) * direction;
+      if (!hero.alive || offset < 0 || offset > reach || attack.hitHeroes.has(id)) continue;
+      attack.hitHeroes.add(id);
+      yield hero;
+    }
+  }
+
   function releaseDragonSummon(run, dragon, summon) {
     const { w } = C().canvas;
     const leftFirst = !dragon.nextSummonFromRight;
@@ -1775,10 +1844,126 @@ DWR.Sim = (function () {
     return true;
   }
 
+  function enterIceFrenzy(run, enemy) {
+    enemy.iceElemental.phase = "frenzy";
+    enemy.interval = enemy.atkT = iceFrenzy(enemy).interval;
+    enemy.attack = null;
+    run.fx.push({ type: "armorShatter", unit: enemy });
+  }
+
+  function startFrostCast(run, enemy, target, id, spec) {
+    const direction = Math.sign(target.x - enemy.x) || enemy.facing;
+    const width = C().canvas.w;
+    enemy.facing = direction;
+    enemy.walking = false;
+    const attack = { frostMove: id, windup: spec.windup, recovery: spec.recovery, t: 0, hit: false,
+      direction, originX: enemy.x, targetX: target.x, targetY: torsoY(target), lockedTarget: target };
+    if (id === "packCall") {
+      enemy.packCallUsed = true;
+      const gap = 66 * (spec.minions.length - 1);
+      const min = 42 + (direction > 0 ? gap : 0);
+      const max = width - 42 - (direction < 0 ? gap : 0);
+      const first = Math.min(max, Math.max(min, enemy.x - direction * 58));
+      attack.spawnPoints = spec.minions.map((_, i) => first - direction * i * 66);
+    } else if (id === "yetiSlam") {
+      attack.originX = Math.min(width, Math.max(0, enemy.x + direction * enemy.h * 0.29));
+      attack.reach = spec.range ?? width;
+    } else if (id === "iceVortex") {
+      if (iceFrenzy(enemy)) attack.windup *= 0.5;
+      const gap = direction < 0 ? enemy.x : width - enemy.x;
+      attack.reach = Math.min(gap, spec.speed * (spec.seconds ?? Infinity));
+    } else if (id === "iceBreath") {
+      attack.originX = enemy.x + direction * enemy.h * 0.29;
+      attack.targetY = -enemy.h * 0.76;
+      attack.reach = spec.reach;
+      attack.expand = spec.expand;
+      attack.active = spec.active;
+      attack.hitHeroes = new Set();
+    }
+    if (spec.cooldown) enemy.frostCooldowns[id] = spec.cooldown;
+    enemy.attack = attack;
+    soundCue(run, id === "yetiSlam" ? "swing" : id === "packCall" || id === "yetiRoar" ? "castLight" : "frost", enemy.x);
+  }
+
+  function releaseFrostCast(run, enemy, attack, spec) {
+    const { frostMove, originX, direction } = attack;
+    if (frostMove === "packCall") {
+      const minions = spec.minions.map((kind, i) => {
+        const unit = createEnemy(kind, attack.spawnPoints[i], enemy.multiplier, i);
+        unit.facing = direction;
+        unit.flanking = direction > 0;
+        unit.summonedBy = enemy.uid;
+        unit.appearT = 0.4;
+        return unit;
+      });
+      run.enemies.push(...minions);
+      run.fx.push({ type: "summon", kind: frostMove, minions, caster: enemy });
+    } else if (frostMove === "yetiRoar") {
+      for (const id of run.heroOrder) {
+        const hero = run.heroes[id];
+        if (hero.alive) interruptHero(run, hero, "stunned", spec.stun, enemy.kind);
+      }
+      run.fx.push({ type: "yetiRoar", unit: enemy });
+    } else if (frostMove === "yetiSlam") {
+      const hit = new Set();
+      const damage = attackDamage(enemy, enemy.dmg * spec.dmgMul);
+      for (const side of [-1, 1]) {
+        const range = Math.min(attack.reach, side < 0 ? originX : C().canvas.w - originX);
+        run.groundWaves.push({ kind: frostMove, caster: enemy, damage, origin: originX, range,
+          speed: spec.speed, distance: 0, direction: side, stun: spec.stun, contactReach: spec.contactReach, hit });
+      }
+      run.fx.push({ type: "yetiSlam", unit: enemy, x: originX, y: 0 });
+    } else if (frostMove === "iceVortex") {
+      run.tornadoes.push({ kind: frostMove, caster: enemy, origin: originX, x: originX, direction,
+        speed: spec.speed, radius: spec.radius, seconds: spec.seconds, elapsed: 0,
+        damage: attackDamage(enemy, enemy.dmg * spec.dmgMul), hit: new Set() });
+      soundCue(run, "tornado", originX);
+    } else if (frostMove === "iceBreath") soundCue(run, "furnaceWave", originX);
+  }
+
+  function tickFrostCast(run, enemy, target, dt) {
+    const { frostMoves, frostCooldowns } = enemy;
+    for (const id of Object.keys(frostCooldowns)) {
+      if (id !== "iceBreath" || iceFrenzy(enemy)) frostCooldowns[id] -= dt;
+    }
+    const attack = enemy.attack;
+    if (!attack) {
+      if (enemy.bypass) return false;
+      const id = Object.keys(frostMoves).find(move => move === "packCall"
+        ? !enemy.packCallUsed && enemy.hp <= enemy.maxHp * frostMoves.packCall.at
+        : frostCooldowns[move] <= 1e-9 && (move !== "iceBreath" || iceFrenzy(enemy)));
+      if (!id) return false;
+      startFrostCast(run, enemy, target, id, frostMoves[id]);
+      return true;
+    }
+    const spec = frostMoves[attack.frostMove];
+    if (!spec) return false;
+
+    const previousT = attack.t;
+    attack.t += dt;
+    if (!attack.hit && attack.t + 1e-9 >= attack.windup) {
+      attack.hit = true;
+      enemy.atkT = enemy.interval;
+      releaseFrostCast(run, enemy, attack, spec);
+    }
+    if (attack.frostMove === "iceBreath" && attack.hit && previousT < attack.windup + attack.active - 1e-9) {
+      const damage = attackDamage(enemy, enemy.dmg * spec.damageMul);
+      const reach = expandingBreathReach(attack.t - attack.windup, attack.reach, attack.expand, attack.active);
+      for (const hero of breathTargets(run, attack, attack.originX, attack.direction, reach)) {
+        hitHero(run, hero, damage, enemy, "iceBreath");
+        applyFrostEffects(run, hero, enemy, spec);
+      }
+    }
+    if (attack.t + 1e-9 >= attack.windup + attack.recovery) enemy.attack = null;
+    return true;
+  }
+
   function enemyAttack(run, e, target, dt, justStopped) {
     const attackDt = dt * effectMultiplier(e, "attackSpeedMultiplier");
     e.atkT -= attackDt;
     const { buff, howl, smash, freeze, guard, stunStrike, bleed, tornado } = e.def;
+    const frenzy = iceFrenzy(e);
+    const basicAttack = frenzy?.attack ?? e.def.attack;
     if (buff) e.buffT -= dt;
     if (smash?.field) e.smashT -= dt;
     if (howl) e.howlT -= dt;
@@ -1797,7 +1982,7 @@ DWR.Sim = (function () {
       return;
     }
     const provoked = tauntTarget(run, e);
-    const turnsToAim = e.def.city || e.def.vines || e.def.support;
+    const turnsToAim = e.def.city || e.def.vines || e.def.support || basicAttack?.frostMove;
     if (!e.attack) {
       const heavy = !!smash && e.smashT <= (smash.field ? 0 : e.interval);
       const buffing = !!buff && e.buffT <= 0 && buffAllies(run, buff).length > 0;
@@ -1807,7 +1992,7 @@ DWR.Sim = (function () {
       const stunning = !!stunStrike && e.stunStrikeT <= 0 && !e.furnaceCast;
       const castingTornado = !!tornado && !buffing && e.tornadoT <= 0;
       const move = howling ? howl : freezing ? freeze : buffing ? buff : heavy ? smash
-        : guarding ? guard : stunning ? stunStrike : castingTornado ? tornado : e.def.attack;
+        : guarding ? guard : stunning ? stunStrike : castingTornado ? tornado : basicAttack;
       // Старая конфигурация из кэша может не содержать параметров анимации.
       const windup = move?.windup ?? (e.def.ranged ? 0.55 : 0.42);
       const recovery = move?.recovery ?? 0.33;
@@ -1821,13 +2006,13 @@ DWR.Sim = (function () {
       }
       if (turnsToAim) e.facing = Math.sign((lockedTarget ?? target).x - e.x) || e.facing;
       e.attack = { windup, recovery, heavy, buffing, howling, freezing, guarding, stunning, lockedTarget,
-        tornado: castingTornado,
+        tornado: castingTornado, frostMove: move?.frostMove,
         beam: !!move?.beam, projectile: move?.projectile,
         impact: move?.impact, wave: move?.wave, party: move?.party,
         groundX: heavy ? Math.min(C().canvas.w, Math.max(0,
           e.x + (smash.field ? e.facing : -1) * e.h * smash.contactOffset)) : null, hit: false, t: 0 };
       if (castingTornado || move?.projectile === "cityFireball" || buffing && buff.id === "bloodlust") soundCue(run, "castFire", e.x);
-      else if (freezing || (buffing && buff.id !== "orcWarCry")) soundCue(run, "castLight", e.x);
+      else if (freezing || move?.frostMove || (buffing && buff.id !== "orcWarCry")) soundCue(run, "castLight", e.x);
       else if (guarding && guard.armor) soundCue(run, "guard", e.x);
       else if (heavy || stunning || !e.def.ranged && !buffing && !howling && !guarding) soundCue(run, "swing", e.x);
     }
@@ -1842,6 +2027,10 @@ DWR.Sim = (function () {
     }
     attack.targetX = aimed.x;
     attack.targetY = torsoY(aimed);
+    if (attack.frostMove === "frostBolt") {
+      attack.originX = e.x;
+      attack.direction = e.facing;
+    }
     attack.t = attack.windup - Math.max(0, e.atkT);
     if (e.atkT > 0) return;
 
@@ -1900,9 +2089,12 @@ DWR.Sim = (function () {
       return;
     }
     if (smash && !smash.field) e.smashT -= e.interval;
-    const dmg = e.dmg;
+    const dmg = e.dmg * (frenzy?.damageMul ?? 1);
     if (e.def.ranged && !attack.beam) {
-      if (attack.projectile === "firebolt") {
+      if (attack.frostMove === "frostBolt") {
+        const { flight, arc } = e.def.attack;
+        if (aimed.alive) queueAttack(run, e, aimed, "frostBolt", dmg, { flight, arc });
+      } else if (attack.projectile === "firebolt") {
         if (aimed.alive) queueAttack(run, e, aimed, "firebolt", dmg, { flight: 0.42, arc: 11 });
       } else if (attack.projectile === "cityFireball") {
         const { flight, arc, burnChance } = e.def.attack;
@@ -1931,8 +2123,8 @@ DWR.Sim = (function () {
         const dealt = hitHero(run, hero, damage, e, ability);
         if (dealt > 0 && (e.def.drain || e.def.lifeSteal || e.def.sleep)) swampHit(run, e, hero, dealt);
         if (hero.alive && bleed && Math.random() < bleed.chance) grantStatus(run, hero, bleed.status, e.kind);
-        if (hero.alive && e.def.attack?.stunChance && Math.random() < e.def.attack.stunChance) {
-          interruptHero(run, hero, "stunned", e.def.attack.stun, e.kind);
+        if (hero.alive && basicAttack?.stunChance && Math.random() < basicAttack.stunChance) {
+          interruptHero(run, hero, "stunned", basicAttack.stun, e.kind);
         }
       }
       if (attack.wave && !run.over) {
@@ -1976,6 +2168,8 @@ DWR.Sim = (function () {
     if (run.over) return;
     advanceSpellProjectiles(run, dt);
     if (run.groundWaves.length) advanceGroundWaves(run, dt);
+    if (run.over) return;
+    tickFrostPassCold(run, dt);
     if (run.over) return;
     tickFusion(run, dt);
     advanceWarrior(run, dt);
@@ -2065,6 +2259,7 @@ DWR.Sim = (function () {
       if ((e.def.summon || e.def.raise) && tickRitual(run, e, dt)) continue;
       if (e.def.swamp && tickSwampCast(run, e, target, dt)) continue;
       if (e.ancientT !== undefined && tickAncientCast(run, e, target, dt)) continue;
+      if (e.frostMoves && tickFrostCast(run, e, target, dt)) continue;
       const followDuringWindup = provoked && !e.def.ranged && !e.attack?.hit && !e.attack?.howling;
       if ((!e.attack || followDuringWindup) && advanceEnemyBypass(run, e, dt)) {
         enemyAttack(run, e, target, dt, false);
@@ -2079,7 +2274,7 @@ DWR.Sim = (function () {
       else if (!e.attack?.howling) {
         const gap = (target.x - e.x) * e.facing - (e.def.stopRange ?? 95) - e.lane;
         if (gap > 0) {
-          const step = Math.min(gap, (e.def.speed ?? 170) * dt);
+          const step = Math.min(gap, enemySpeed(e) * dt);
           e.x += e.facing * step;
           e.walkDistance += step;
           e.walking = true;

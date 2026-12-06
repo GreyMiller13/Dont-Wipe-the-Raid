@@ -1002,6 +1002,8 @@ DWR.Screens = (function () {
   const combatNumbers = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
   const heroAttacks = { sword: "Автоатака мечом", arrow: "Автовыстрел из лука" };
   const enemyAttacks = {
+    frostBolt: "Ледяной шар", yetiSlam: "Удар о землю", iceVortex: "Ледяной вихрь",
+    iceBreath: "Ледяное дыхание", frostPassCold: "Ледяная стужа",
     melee: "Удар в ближнем бою", enemy: "Удар в ближнем бою", enemyArrow: "Выстрел из лука",
     necroticOrb: "Шар некротической энергии", necroticBeam: "Некротический луч",
     firebolt: "Огненный болт", bite: "Укус", claw: "Удар когтями", clawWave: "Волна от удара когтями",
@@ -1053,7 +1055,7 @@ DWR.Screens = (function () {
         (amount.armor ? row("По броне", `+ ${combatNumber(amount.armor)}`, true) : ""));
     const healingRows = [...healing]
       .map(([skill, amount]) => row(skillName(skill), `${combatNumber(amount)} ОЗ`));
-    const attacker = DWR.CONFIG.enemies[death?.enemy]?.name ?? "Неизвестный источник";
+    const attacker = DWR.CONFIG.enemies[death?.enemy]?.name ?? (death?.ability === "frostPassCold" ? "Снежный перевал" : "Неизвестный источник");
     const cause = DWR.CONFIG.effects[death?.ability]?.name ?? enemyAttacks[death?.ability] ?? "Урон";
     const redirected = death?.redirectedFrom
       ? `<small>Урон перенаправлен с героя «${DWR.CONFIG.heroes[death.redirectedFrom].name}»</small>` : "";

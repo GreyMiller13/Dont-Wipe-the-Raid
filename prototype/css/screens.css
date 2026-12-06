@@ -817,6 +817,7 @@
 .scr-result-art { position: relative; display: flex; align-items: end; padding: 34px; overflow: hidden; }
 .scr-result-art img, .scr-result-art::after { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scr-result-art img { object-fit: cover; }
+.scr-result-art img[src*="/frost-pass-11.webp"] { object-position: center top; }
 .scr-result-art::after {
   content: "";
   background: linear-gradient(0deg, #12121af7, #12121a52 49%, transparent 77%),

@@ -58,6 +58,7 @@ DWR.State = (function () {
       dragonCityDone: false,
       swampDone: false,
       ancientMagicDone: false,
+      frostPassDone: false,
       lichDiaryFound: false,
       lichDiaryDeciphered: false, // открывается при подборе манускрипта в Древней магии
       lichFinalRoute: null,       // priestess, victory или fear после выбора ветки финала
@@ -247,7 +248,7 @@ DWR.State = (function () {
   function recordEncounters(id, kinds) {
     const seen = new Set(data.bestiary[id]);
     const count = seen.size;
-    for (const kind of kinds) seen.add(kind);
+    for (const kind of kinds) seen.add(DWR.CONFIG.enemies[kind]?.bestiaryKind ?? kind);
     if (seen.size === count) return;
     data.bestiary[id] = [...seen];
     save();

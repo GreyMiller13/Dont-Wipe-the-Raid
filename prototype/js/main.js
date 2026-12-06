@@ -37,8 +37,7 @@ window.DWR = window.DWR || {};
     try {
       await DWR.Assets.preloadRoom(treasureOnly ? config.treasure : config.rooms[0]);
       if (pendingRun !== request) return;
-      DWR.Run.start(location, treasureOnly);
-      DWR.showScreen("game");
+      if (DWR.Run.start(location, treasureOnly)) DWR.showScreen("game");
     } finally {
       if (pendingRun === request) pendingRun = null;
     }

@@ -1,7 +1,7 @@
 const forbiddenKeys = new Set(["__proto__", "constructor", "prototype"]);
 const progressFlags = [
   "welcomePending", "prologuePending", "location1Done", "cryptDone", "wildsDone", "forgeDone",
-  "riftDone", "dragonCityDone", "swampDone", "ancientMagicDone", "lichDiaryFound", "lichDiaryDeciphered"
+  "riftDone", "dragonCityDone", "swampDone", "ancientMagicDone", "frostPassDone", "lichDiaryFound", "lichDiaryDeciphered"
 ];
 
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);

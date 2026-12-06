@@ -56,6 +56,11 @@ DWR.Bestiary = (function () {
     const home = config.locations[location];
     const rooms = home.rooms.map(index => config.rooms[index]);
     const room = rooms.find(({ enemies, fusion }) => enemies.includes(kind) || fusion === kind) ?? rooms[0];
+    // У широкого портрета волка прозрачное поле под лапами уже выводит их на тропу.
+    const alignToLedge = location === "frostPass" && kind !== "whiteWolf";
+    const portraitStyle = alignToLedge
+      ? ` style="--portrait-floor: 78%; --scene-floor: ${room.floorY / config.canvas.h}; --figure-lift: ${(enemy.lift ?? 0) / room.floorY}"`
+      : "";
     const entry = DWR.BESTIARY[kind] ?? {};
     const chapters = entry.encounters
       ? Object.entries(entry.encounters).filter(([id]) => S.data.bestiary[id]?.includes(kind))
@@ -66,9 +71,9 @@ DWR.Bestiary = (function () {
         <h3>${enemy.name}</h3>
       </header>
       <div class="bestiary-entry-body">
-        <figure class="bestiary-portrait">
+        <figure class="bestiary-portrait"${portraitStyle}>
           <img class="bestiary-habitat" src="${DWR.Assets.roomUrl(room)}" alt="">
-          <img class="bestiary-figure" src="${portrait(kind)}" alt="">
+          <img class="bestiary-figure" data-kind="${kind}" src="${portrait(kind)}" alt="">
         </figure>
         <div class="bestiary-notes">
           ${entry.bio ? `<p class="bestiary-bio">${entry.bio}</p>` : ""}
