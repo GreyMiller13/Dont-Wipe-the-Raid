@@ -240,6 +240,7 @@
   font: 14px ui-monospace, monospace;
 }
 .scr-profile-actions { justify-content: flex-start; flex-wrap: wrap; }
+.scr-profile-switch { flex-basis: 100%; }
 .scr-profile .btn { padding-inline: 12px; }
 .scr-profile .scr-dialog-close { padding: 0; }
 .scr-profile-conflict {

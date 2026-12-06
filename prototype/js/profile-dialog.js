@@ -32,8 +32,8 @@ DWR.ProfileDialog = (function () {
 
           <section data-profile-view="login" hidden>
             <label for="scr-profile-login-key">Ключ облачного профиля</label>
-            <input id="scr-profile-login-key" class="scr-profile-key" type="password" autocomplete="off" spellcheck="false" required data-profile-focus>
-            <p>После входа загрузится сохранение профиля. Гостевой прогресс останется в этом браузере.</p>
+            <input id="scr-profile-login-key" class="scr-profile-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="scr-profile-login-hint" required data-profile-focus>
+            <p id="scr-profile-login-hint"></p>
             <footer class="scr-dialog-footer scr-profile-actions">
               <button type="button" class="btn" data-profile-view-link="overview">Назад</button>
               <button type="submit" class="btn btn-gold" data-profile-action="login">Войти</button>
@@ -48,16 +48,17 @@ DWR.ProfileDialog = (function () {
               <button type="button" class="btn btn-gold" data-profile-action="refresh">Загрузить облачную копию</button>
             </div>
             <footer class="scr-dialog-footer scr-profile-actions">
-              <button type="button" class="btn" data-profile-view-link="rotate">Заменить ключ</button>
+              <button type="button" class="btn btn-gold scr-profile-switch" data-profile-view-link="login">Войти по другому ключу</button>
+              <button type="button" class="btn" data-profile-view-link="rotate">Перевыпустить ключ</button>
               <button type="button" class="btn" data-profile-action="logout">Выйти в гостевой режим</button>
             </footer>
           </section>
 
           <section data-profile-view="rotate" hidden>
-            <p>Заменить ключ профиля? Старый ключ перестанет действовать. Для следующего входа понадобится новый ключ.</p>
+            <p>Выпустить новый ключ для текущего профиля? Сохранение останется прежним. Старый ключ перестанет действовать, а на других устройствах придётся войти по новому ключу.</p>
             <footer class="scr-dialog-footer scr-profile-actions">
               <button type="button" class="btn" data-profile-view-link="overview" data-profile-focus>Отмена</button>
-              <button type="button" class="btn btn-gold" data-profile-action="rotateKey">Заменить ключ</button>
+              <button type="button" class="btn btn-gold" data-profile-action="rotateKey">Выпустить новый ключ</button>
             </footer>
           </section>
 
@@ -85,6 +86,7 @@ DWR.ProfileDialog = (function () {
     const form = dialog.querySelector("form");
     const close = dialog.querySelector(".scr-dialog-close");
     const loginKey = dialog.querySelector("#scr-profile-login-key");
+    const loginHint = dialog.querySelector("#scr-profile-login-hint");
     const issuedKey = dialog.querySelector("#scr-profile-issued-key");
     const status = dialog.querySelector(".scr-profile-status");
     const conflict = dialog.querySelector(".scr-profile-conflict");
@@ -115,6 +117,12 @@ DWR.ProfileDialog = (function () {
       view = next;
       error.textContent = "";
       copyStatus.textContent = "";
+      loginKey.value = "";
+      if (view === "login") {
+        loginHint.textContent = DWR.CloudProfile.profileId
+          ? "Вставьте ключ с другого устройства, чтобы продолжить с его сохранения. Вернуться к текущему профилю можно по его ключу."
+          : "Введите ключ, чтобы загрузить сохранение профиля. Гостевой прогресс останется в этом браузере.";
+      }
       if (view !== "issued") issuedKey.value = "";
       sync();
       if (dialog.open) {
@@ -146,7 +154,6 @@ DWR.ProfileDialog = (function () {
         return;
       }
       pending = false;
-      loginKey.value = "";
       if (action === "create" || action === "rotateKey") {
         issuedKey.value = result;
         showView("issued");
@@ -180,7 +187,6 @@ DWR.ProfileDialog = (function () {
     close.addEventListener("click", () => dialog.close());
     dialog.addEventListener("cancel", event => { if (pending) event.preventDefault(); });
     dialog.addEventListener("close", () => {
-      loginKey.value = "";
       showView("overview");
       if (DWR.currentScreen() === "menu") trigger?.focus();
     });
