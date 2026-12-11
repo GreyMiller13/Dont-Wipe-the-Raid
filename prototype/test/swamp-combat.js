@@ -157,27 +157,49 @@ function checkMarkAndEscape() {
 }
 
 function checkVolley() {
-  for (const minionKinds of [[], ["swampGhost", "swampGhost", "swampVampire", "swampKnight"]]) {
-    const run = fixture(bossKind, ...minionKinds);
-    const [boss, ...minions] = run.enemies;
+  for (const [own, killDuringCast] of [[0, false], [4, false], [2, true]]) {
+    const run = fixture(bossKind, ...Array(own + 1).fill("swampGhost"));
+    const [boss, foreignGhost, ...minions] = run.enemies;
     idleSpecials(boss);
     const { volley } = boss.def.swamp;
-    for (const unit of minions) {
-      unit.summonedBy = boss.uid;
-      unit.atkT = 1e6;
-    }
+    assert.deepEqual([volley.damage, volley.perSummon, volley.maxBonus], [42, 0.65, 1.8]);
+    for (const unit of minions) unit.summonedBy = boss.uid;
+    for (const unit of [foreignGhost, ...minions]) unit.atkT = 1e6;
+    const { priest, ranger } = run.heroes;
+    priest.maxHp = 120;
+    priest.hp = 35;
+    ranger.maxHp = 1500;
+    ranger.hp = 500;
     boss.swampVolleyT = 0;
-    boss.atkT = 0;
     stepUntil(run, () => boss.attack?.swampMove === "swampVolley", 4);
-    assert.equal(boss.attack.windup, 2);
-    stepUntil(run, () => run.attacks.some(shot => shot.kind === "swampVolley"), 4, () => {
+    assert.equal(boss.attack.windup, 2.4);
+    if (killDuringCast) {
+      minions[0].hp = 1;
+      run.equipped.add("preciseShot");
+      ranger.focus = cfg.skills.preciseShot.cost;
+      assert.equal(sim.useTargeted(run, "preciseShot", minions[0].uid), true);
+    }
+    run.potionsLeft = 1;
+    assert.equal(sim.usePotion(run, priest.id), true);
+    assert.ok(priest.hp < ranger.hp && priest.hp / priest.maxHp > ranger.hp / ranger.maxHp);
+    stepFor(run, volley.windup - dt, () => {
+      assert.ok(!run.attacks.some(shot => shot.kind === "swampVolley"));
       assert.equal(Boolean(boss.ritual && !boss.ritual.hit), false);
       assert.ok(!Object.values(run.heroes).some(hero => hero.effects.has("swampMark")));
     });
+    const before = run.heroOrder.map(id => run.heroes[id].hp);
+    stepFor(run, dt);
     const shots = run.attacks.filter(shot => shot.kind === "swampVolley");
-    const expected = volley.damage * (1 + Math.min(volley.maxBonus, minions.length * volley.perSummon));
-    assert.deepEqual(shots.map(shot => shot.target.id).sort(), [...run.heroOrder].sort());
-    for (const shot of shots) assert.ok(Math.abs(shot.damage - expected) < 1e-8);
+    const shielded = own === 0 || killDuringCast;
+    const targets = run.heroOrder.filter(id => !(shielded && id === ranger.id));
+    assert.deepEqual(shots.map(shot => shot.target.id), targets);
+    const expected = 42 * (1 + Math.min(1.8, 0.65 * (own - Number(killDuringCast))));
+    assert.ok(shots.every(shot => Math.abs(shot.damage - expected) < 1e-8));
+    assert.equal(run.fx.some(f => f.type === "swampVolleyShielded" && f.caster === boss && f.unit === ranger), shielded);
+    stepFor(run, volley.flight);
+    for (const [i, id] of run.heroOrder.entries()) {
+      assert.equal(before[i] - run.heroes[id].hp, targets.includes(id) ? Math.min(before[i], Math.round(expected)) : 0);
+    }
   }
   const run = fixture(bossKind);
   const [boss] = run.enemies;
@@ -195,6 +217,26 @@ function checkVolley() {
     assert.ok(!boss.ritual || boss.ritual.hit, "залп не накладывается на призыв");
   });
   assert.ok(volleyCasts >= 2);
+}
+
+function checkPhaseVolley() {
+  const run = fixture(bossKind);
+  const [boss] = run.enemies;
+  idleSpecials(boss);
+  boss.hp = Math.floor(boss.maxHp * 0.45) + 1;
+  stepFor(run, dt);
+  assert.equal(boss.swampPhase, false);
+  run.equipped.add("preciseShot");
+  run.heroes.ranger.focus = cfg.skills.preciseShot.cost;
+  assert.equal(sim.useTargeted(run, "preciseShot", boss.uid), true);
+  const arrow = run.attacks.find(shot => shot.kind === "precise");
+  stepUntil(run, () => arrow.t + dt >= arrow.windup + arrow.flight, 2);
+  boss.summonT = boss.swampMarkT = 0;
+  stepFor(run, dt);
+  assert.ok(boss.hp < boss.maxHp * 0.45);
+  assert.equal(boss.swampPhase, true);
+  assert.equal(boss.attack?.swampMove, "swampVolley", "При переходе на вторую фазу залп опережает печать и призыв");
+  assert.ok(!boss.ritual);
 }
 
 function checkMinions() {
@@ -347,7 +389,8 @@ function mechanics() {
     for (const [name, check] of [
       ["состав и лимиты волн, ускорение на второй фазе", checkWaveRules],
       ["печать, рассеивание, побег, разовая руна", checkMarkAndEscape],
-      ["двухсекундный залп, цели и усиление от призванных", checkVolley],
+      ["залп за 2,4 с, усиление живыми слугами и защита раненого героя", checkVolley],
+      ["приоритет залпа при переходе ниже 45% здоровья", checkPhaseVolley],
       ["высасывание ресурса, лечение и сон, отражение и контрмеры", checkMinions],
       ["уязвимость вампира к фаерболу, взрыву и смерчу", checkVampireFire],
       ["стартовая броня рыцаря, волна через всю комнату и прерывание", checkKnightArmorAndWave]

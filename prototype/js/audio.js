@@ -67,7 +67,8 @@ DWR.Audio = (function () {
     dragonCity: "clash-defiant.mp3",
     swamp: "rpg-the-graveyard.mp3",
     ancientMagic: "call-of-the-void.mp3",
-    frostPass: "the-wraiths-of-winter.mp3"
+    frostPass: "the-wraiths-of-winter.mp3",
+    lichCastle: "cathedral-in-the-forest.mp3"
   };
   // Атрибуция из assets/out/music/CREDITS.txt доступна и при запуске игры без сервера.
   const musicCredits = [

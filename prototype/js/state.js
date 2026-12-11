@@ -4,6 +4,9 @@ window.DWR = window.DWR || {};
 
 DWR.State = (function () {
   const KEY = () => DWR.CONFIG.saveKey;
+  const raidOutcomes = ["win", "retreat", "wipe"];
+  // История старых сохранений может содержать отключённые концовки.
+  const savedLichEndings = ["victory", "fear", "priestess"];
   const startingPanel = ["heal", "taunt", "hunterMark"];
   const defaultSkillHotkeys = () => Array.from({ length: DWR.CONFIG.skillBar.maxSlots }, (_, i) => {
     const digit = String((i + 1) % 10);
@@ -59,13 +62,16 @@ DWR.State = (function () {
       swampDone: false,
       ancientMagicDone: false,
       frostPassDone: false,
+      lichCastleDone: false,
       lichDiaryFound: false,
       lichDiaryDeciphered: false, // открывается при подборе манускрипта в Древней магии
-      lichFinalRoute: null,       // priestess, victory или fear после выбора ветки финала
+      lichBattlePlanSeen: false, // игрок действительно открыл третью страницу дневника
+      lichFinalRoute: null,      // последняя полученная концовка
+      lichEndings: [],
       bestiary: {},            // { id локации: виды встреченных противников }
       treasuresOpened: {},     // { id локации: открыт ли сундук за первое убийство }
       raidStats: { seconds: 0, coins: 0, runes: 0, starts: 0, win: 0, retreat: 0, wipe: 0,
-        locations: {}, active: null, partial: false },
+        recentOutcomes: [], locations: {}, active: null, partial: false },
       settings: { music: 0.7, sound: 0.8, skillHotkeys: defaultSkillHotkeys() }
     };
   }
@@ -91,8 +97,11 @@ DWR.State = (function () {
           settings.skillHotkeys = hotkeys;
         }
         const raidStats = { ...defaults.raidStats, ...saved.raidStats };
+        raidStats.recentOutcomes = uniqueKnown(saved.raidStats?.recentOutcomes, raidOutcomes);
         if (saved.started && !saved.raidStats) raidStats.partial = true;
         data = { ...defaults, ...saved, settings, raidStats };
+        data.lichEndings = uniqueKnown(saved.lichEndings, savedLichEndings);
+        data.lichBattlePlanSeen = saved.lichBattlePlanSeen === true;
         // Раньше привал открывал дневник сразу после прохождения Мрачных топей.
         if (!Object.hasOwn(saved, "lichDiaryFound")) data.lichDiaryFound = locationCleared("swamp");
         data.bestiary = loadBestiary(saved);
@@ -166,6 +175,23 @@ DWR.State = (function () {
       firstVictory: null, bestBossSeconds: null, retreat: 0, wipe: 0 };
   }
 
+  function uniqueKnown(values, allowed) {
+    return Array.isArray(values) ? [...new Set(values.filter(value => allowed.includes(value)))] : [];
+  }
+
+  /* Отключённый выбор концовки Лича по истории рейдов.
+  const lichRoutes = { win: "victory", retreat: "fear", wipe: "priestess" };
+  function lichEndingRoute() {
+    const stats = data.raidStats;
+    const outcomes = Object.keys(lichRoutes);
+    const lead = Math.max(...outcomes.map(outcome => stats[outcome]));
+    // У старых сохранений нет истории порядка. Для равных счётчиков приоритет
+    // по умолчанию: победа, отступление, вайп. Новые исходы всегда имеют приоритет.
+    const winner = [...stats.recentOutcomes, ...outcomes].find(outcome => stats[outcome] === lead);
+    return lichRoutes[winner];
+  }
+  */
+
   function beginRaid(location, treasureOnly) {
     const stats = data.raidStats;
     if (!treasureOnly) {
@@ -206,8 +232,9 @@ DWR.State = (function () {
     stats.seconds += raid.seconds;
     stats.coins += coins;
     data.coins += coins;
-    if (!raid.treasureOnly && reason !== null) {
+    if (!raid.treasureOnly && raidOutcomes.includes(reason)) {
       stats[reason]++;
+      stats.recentOutcomes = [reason, ...stats.recentOutcomes.filter(outcome => outcome !== reason)];
       if (reason === "retreat" || reason === "wipe") raidLocation(raid.location)[reason]++;
     }
     stats.active = null;
@@ -227,11 +254,17 @@ DWR.State = (function () {
     return !!location && (!location.unlockAfter || locationCleared(location.unlockAfter));
   }
   function locationEnemies(id) {
-    const kinds = DWR.CONFIG.locations[id].rooms.flatMap(index => {
+    const location = DWR.CONFIG.locations[id];
+    if (location.bestiary) return location.bestiary.slice();
+    const kinds = location.rooms.flatMap(index => {
       const { enemies, fusion } = DWR.CONFIG.rooms[index];
       return fusion ? [...enemies, fusion] : enemies;
     });
     return [...new Set(kinds)];
+  }
+  function hasBestiaryCard(id, kind) {
+    const cards = DWR.CONFIG.locations[id].bestiary;
+    return typeof kind === "string" && (!cards || cards.includes(kind));
   }
   function loadBestiary(saved) {
     if (!Object.hasOwn(saved, "bestiary")) {
@@ -243,17 +276,20 @@ DWR.State = (function () {
     const valid = Object.entries(saved.bestiary ?? {}).filter(([id, kinds]) =>
       Object.hasOwn(DWR.CONFIG.locations, id) && Array.isArray(kinds));
     return Object.fromEntries(valid.map(([id, kinds]) =>
-      [id, [...new Set(kinds.filter(kind => typeof kind === "string"))]]));
+      [id, [...new Set(kinds.filter(kind => hasBestiaryCard(id, kind)))]]));
   }
   function recordEncounters(id, kinds) {
     const seen = new Set(data.bestiary[id]);
     const count = seen.size;
-    for (const kind of kinds) seen.add(DWR.CONFIG.enemies[kind]?.bestiaryKind ?? kind);
+    for (const kind of kinds) {
+      const card = DWR.CONFIG.enemies[kind]?.bestiaryKind ?? kind;
+      if (hasBestiaryCard(id, card)) seen.add(card);
+    }
     if (seen.size === count) return;
     data.bestiary[id] = [...seen];
     save();
   }
-  function completeLocation(id) {
+  function recordLocationCompletion(id) {
     const first = !locationCleared(id);
     const raid = data.raidStats.active;
     const victorious = raid?.location === id && raid.bossStartedAt !== null && !raid.bossDefeated;
@@ -269,7 +305,26 @@ DWR.State = (function () {
       data.treasuresOpened[id] = false;
       data[DWR.CONFIG.locations[id].progress] = true;
     }
-    if (first || victorious) save();
+    return first || victorious;
+  }
+  function completeLocation(id) {
+    if (recordLocationCompletion(id)) save();
+  }
+
+  function finishLichRaid(outcome, coins = 0) {
+    const raid = data.raidStats.active;
+    if (raid?.location !== "lichCastle" || raid.treasureOnly) return false;
+    if (outcome !== "victory" && outcome !== "unknown") return false;
+    // В отключённой ветке priestess Лич тоже погибал и засчитывалась победа.
+    if (outcome === "victory") {
+      recordLocationCompletion("lichCastle");
+      data.lichFinalRoute = outcome;
+      if (!data.lichEndings.includes(outcome)) data.lichEndings.push(outcome);
+    }
+    // Уход Лича в портал завершает попытку без записи результата в статистику исходов.
+    closeRaid(outcome === "victory" ? "win" : null, coins);
+    save();
+    return true;
   }
   function treasureUnopened(id) {
     if (DWR.CONFIG.locations[id]?.treasure == null) return false;
@@ -295,6 +350,11 @@ DWR.State = (function () {
     data.lichDiaryFound = true;
     save();
     return true;
+  }
+  function markLichBattlePlanSeen() {
+    if (!data.lichDiaryFound || !data.lichDiaryDeciphered || data.lichBattlePlanSeen) return;
+    data.lichBattlePlanSeen = true;
+    save();
   }
   function runeManuscriptAvailable(id) {
     return id === "ancientMagic" && locationCleared(id) && !data.lichDiaryDeciphered;
@@ -436,7 +496,7 @@ DWR.State = (function () {
     locationEnemies, recordEncounters,
     beginRaid, advanceRaidTime, reachRaidBoss, markRaidWipe, finishRaid,
     treasureUnopened, treasureAvailable, openTreasure, runeManuscriptAvailable, takeRuneManuscript,
-    lichDiaryAvailable, takeLichDiary,
+    lichDiaryAvailable, takeLichDiary, markLichBattlePlanSeen, finishLichRaid,
     nodeDef, nodeCount, nodePrice, nodeCurrency, nodeUnlocked, nodeBuyable, buyNode, hasSkill, autoEnabled, setAuto,
     skillResetInfo, resetSkills,
     stats

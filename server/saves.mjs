@@ -1,7 +1,7 @@
 const forbiddenKeys = new Set(["__proto__", "constructor", "prototype"]);
 const progressFlags = [
   "welcomePending", "prologuePending", "location1Done", "cryptDone", "wildsDone", "forgeDone",
-  "riftDone", "dragonCityDone", "swampDone", "ancientMagicDone", "frostPassDone", "lichDiaryFound", "lichDiaryDeciphered"
+  "riftDone", "dragonCityDone", "swampDone", "ancientMagicDone", "frostPassDone", "lichCastleDone", "lichDiaryFound", "lichDiaryDeciphered", "lichBattlePlanSeen"
 ];
 
 export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -28,6 +28,11 @@ function entriesMatch(record, check) {
   return isRecord(record) && Object.values(record).every(check);
 }
 
+function uniqueChoices(values, choices) {
+  return Array.isArray(values) && values.length <= choices.length && new Set(values).size === values.length &&
+    values.every(value => choices.includes(value));
+}
+
 function validSettings(settings) {
   return isRecord(settings) && optional(settings, ["music", "sound"], isVolume) &&
     optional(settings, ["skillHotkeys"], keys => Array.isArray(keys) && keys.length <= 64 &&
@@ -38,6 +43,7 @@ function validRaidStats(raid) {
   return isRecord(raid) && optional(raid, ["seconds"], isNonnegative) &&
     optional(raid, ["coins", "runes", "starts", "win", "retreat", "wipe"], isCount) &&
     optional(raid, ["partial"], isBoolean) &&
+    optional(raid, ["recentOutcomes"], value => uniqueChoices(value, ["win", "retreat", "wipe"])) &&
     optional(raid, ["locations"], locations => entriesMatch(locations, stats =>
       isRecord(stats) && optional(stats, ["attempts", "bossReached", "bossVictories", "retreat", "wipe"], isCount) &&
       optional(stats, ["firstVictory"], value => value === null || isCount(value)) &&
@@ -60,5 +66,6 @@ export function validSave(save) {
       panel.every(slot => slot === null || isText(slot))) &&
     optional(save, ["bestiary"], value => entriesMatch(value, kinds => Array.isArray(kinds) && kinds.every(isText))) &&
     optional(save, ["lichFinalRoute"], value => value === null || isText(value)) &&
+    optional(save, ["lichEndings"], value => uniqueChoices(value, ["victory", "fear", "priestess"])) &&
     optional(save, ["settings"], validSettings) && optional(save, ["raidStats"], validRaidStats);
 }

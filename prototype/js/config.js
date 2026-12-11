@@ -19,6 +19,7 @@ DWR.skillRankPrice = (node, rank) => {
 };
 const forgeEnemy = stats => ({ ...stats, hp: stats.hp * 1.2, dmg: stats.dmg * 1.2 });
 const frostPass = DWR.FrostPass ?? require("./frost-pass.js");
+const lichCastle = DWR.LichCastle ?? require("./lich-castle.js");
 const drakonidScale = 1.25;
 const riftEarth = {
   hp: 189, dmg: 22, interval: 2.72, sizeMul: 1.06, speed: 119, stopRange: 116, formationGap: 23,
@@ -60,8 +61,12 @@ DWR.CONFIG = {
       progress: "ancientMagicDone", unlockAfter: "swamp", loadOnSelect: true, continueOnWin: true,
       loot: { normal: 12, boss: 200, chest: 220 } },
     frostPass: { name: "Снежный перевал", rooms: Array.from({ length: 10 }, (_, i) => 90 + i), treasure: 100,
-      progress: "frostPassDone", unlockAfter: "ancientMagic", loadOnSelect: true,
-      loot: { normal: 13, boss: 230, chest: 250 } }
+      progress: "frostPassDone", unlockAfter: "ancientMagic", loadOnSelect: true, continueOnWin: true,
+      loot: { normal: 13, boss: 230, chest: 250 } },
+    lichCastle: { name: "Замок Лича", rooms: lichCastle.rooms.map(room => room.id - 1),
+      progress: "lichCastleDone", unlockAfter: "frostPass", loadOnSelect: true,
+      bestiary: ["plagueZombie", "castleObelisk", "castleBanshee", "lichPriest", "castleLich"],
+      loot: { normal: 14 } }
   },
   rooms: [
     { id: 1, art: "dungeon-entry", enemies: ["goblinW", "goblinW"] },
@@ -128,9 +133,9 @@ DWR.CONFIG = {
     { id: 61, art: "dragon-city-09", floorY: 550, tier: 3, enemies: ["drakonid-warrior", "drakonid-warrior", "drakonid-shaman"] },
     { id: 62, art: "dragon-city-10", floorY: 572, tier: 3, enemies: ["drakonid-warrior", "black-whelp", "black-whelp", "drakonid-shaman"] },
     { id: 63, art: "dragon-city-11", floorY: 572, tier: 3, enemies: ["drakonid-warrior", "black-whelp", "drakonid-shaman"] },
-    { id: 64, art: "dragon-city-12", floorY: 570, tier: 4, enemies: ["drakonid-warrior", "drakonid-warrior", "black-whelp", "drakonid-shaman"] },
-    { id: 65, art: "dragon-city-13", floorY: 560, tier: 4, enemies: ["drakonid-warrior", "black-whelp", "drakonid-shaman", "black-whelp"] },
-    { id: 66, art: "dragon-city-14", floorY: 566, tier: 5, enemies: ["drakonid-warrior", "drakonid-warrior", "black-whelp", "drakonid-shaman"] },
+    { id: 64, art: "dragon-city-12", floorY: 570, tier: 4, enemies: ["drakonid-warrior", "drakonid-warrior", "black-whelp"] },
+    { id: 65, art: "dragon-city-13", floorY: 560, tier: 4, enemies: ["black-whelp", "black-whelp", "drakonid-shaman"] },
+    { id: 66, art: "dragon-city-14", floorY: 566, tier: 5, enemies: ["drakonid-warrior", "black-whelp", "drakonid-shaman"] },
     { id: 67, art: "dragon-city-arena", boss: true, enemies: ["black-dragon"] },
     { id: 68, art: "dragon-city-treasury", floorY: 560, contactShadows: true, chest: true, enemies: [] },
     { id: 69, art: "swamp-01", floorY: 544, tier: 0, enemies: ["swampGhost", "swampGhost"] },
@@ -155,7 +160,8 @@ DWR.CONFIG = {
     { id: 88, art: "ancient-magic-10", floorY: 508, tier: 4, enemies: ["bronzeSentinel", "sealKeeper", "sealKeeper"] },
     { id: 89, art: "ancient-magic-11", floorY: 468, boss: true, enemies: ["silverSentinel"] },
     { id: 90, art: "ancient-magic-12", floorY: 524, contactShadows: true, chest: true, enemies: [] },
-    ...frostPass.rooms
+    ...frostPass.rooms,
+    ...lichCastle.rooms
   ],
   enemyGrowthPerRoom: 0.15, // m = 1 + 0.15*(боевая комната - 1)
 
@@ -171,6 +177,7 @@ DWR.CONFIG = {
   // --- Монстры ---
   enemies: {
     ...frostPass.enemies,
+    ...lichCastle.enemies,
     goblinW:    { name: "Гоблин-воин",  hp: 30, dmg: 6, interval: 1.8, ranged: false, sizeMul: 1.0,
                   motion: ["goblinW"], fall: { duration: 0.66 },
                   attack: { windup: 0.42, recovery: 0.33 } },
@@ -194,7 +201,7 @@ DWR.CONFIG = {
                   raise: { seconds: 1.65 },
                   buff: { id: "boneFury", targets: ["skeletonW", "skeletonA"], initial: 0.55, cooldown: 8.2,
                     windup: 0.82, recovery: 0.40 } },
-    lich: { name: "Лич-маг", hp: 490, dmg: 24, interval: 2.9, ranged: true, sizeMul: 1.86, boss: true,
+    lich: { name: "Лич", hp: 490, dmg: 24, interval: 2.9, ranged: true, sizeMul: 1.86, boss: true,
             motion: ["lich"],
             attack: { windup: 1.08, recovery: 0.46, beam: true },
             freeze: { initial: 5.5, cooldown: 13, windup: 1.25, recovery: 0.48, flight: 0.62 },
@@ -257,12 +264,12 @@ DWR.CONFIG = {
         speed: 610, landing: 0.43, dropDistance: 113, damage: 1.15 },
        buff: { id: "bloodlust", initial: 8.5,
          cooldown: 20, windup: 0.93, recovery: 0.50 } },
-    "black-dragon": { name: "Чёрный дракон", hp: 1050, dmg: 31, interval: 3.55, sizeMul: 1.7 * 1.25, boss: true,
+    "black-dragon": { name: "Чёрный дракон", hp: 1300, dmg: 31, interval: 3.55, sizeMul: 1.7 * 1.25, boss: true,
       city: { anchor: [280, 448], artHeight: 430, release: [87, 244], meleePadding: 147, spawnX: 0.565 },
       fall: { duration: 1.28, land: 0.59 },
       dragon: {
         paw: { windup: 0.82, recovery: 0.55, reach: 273 },
-        breath: { windup: 1.23, recovery: 1.02, range: 510, expand: 0.24, active: 0.77, damageMul: 0.72 },
+        breath: { windup: 1.5, recovery: 1.02, range: 510, expand: 0.24, active: 0.77, damageMul: 1.03 },
         summon: { minion: "black-whelp", initial: 8, cooldown: 25, windup: 1.15, recovery: 0.65 }
       } },
     swampGhost: { name: "Призрак", hp: 114, dmg: 14, interval: 2.45, sizeMul: 1.02, motion: ["swampGhost"],
@@ -279,15 +286,15 @@ DWR.CONFIG = {
       smash: { field: true, initial: 8, stagger: 3.1, everySec: 14, dmgMul: 1.4,
         windup: 1.45, recovery: 0.60, speed: 920, stun: 1.75, contactOffset: 0.32, contactReach: 32 },
       guard: { initial: 4.5, cooldown: 12, windup: 1.25, recovery: 0.38, status: "swampReflect" } },
-    swampLich: { name: "Лич у алтаря", hp: 1150, dmg: 32, interval: 3.05, ranged: true, spawnX: 0.72,
+    swampLich: { name: "Лич", hp: 1200, dmg: 56, interval: 3.05, ranged: true, spawnX: 0.72,
       sizeMul: 1.86, boss: true, motion: ["swampLich"],
       attack: { windup: 1.08, recovery: 0.46, beam: true },
-      summon: { initial: 3, seconds: 1.2, repeatSeconds: 1.3, cooldown: 10, phaseCooldown: 8, maxActive: 4,
-        waves: [["swampGhost", "swampVampire"], ["swampKnight"]], unique: ["swampKnight"], multiplier: 1 },
+      summon: { initial: 3, seconds: 1.2, repeatSeconds: 1.3, cooldown: 11, phaseCooldown: 9, maxActive: 4,
+        waves: [["swampGhost", "swampVampire"], ["swampKnight"]], unique: ["swampKnight"], multiplier: 0.65 },
       swamp: { phaseAt: 0.45, castGap: 2,
-        mark: { initial: 10, cooldown: 22, windup: 0.9, recovery: 0.45, flight: 0.4, damage: 26 },
-        volley: { initial: 15, cooldown: 17, windup: 2, recovery: 0.55, flight: 0.5, damage: 20,
-          perSummon: 0.10, maxBonus: 0.4, afterSummon: 4 } },
+        mark: { initial: 8, cooldown: 17, windup: 0.9, recovery: 0.45, flight: 0.4, damage: 60 },
+        volley: { initial: 13, cooldown: 13, windup: 2.4, recovery: 0.55, flight: 0.5, damage: 42,
+          perSummon: 0.65, maxBonus: 1.8, afterSummon: 4 } },
       escape: { duration: 1.8, tint: "#cfb3ff" } },
     dryad: { name: "Дриада", hp: 165, dmg: 18, interval: 3.15, sizeMul: 1.14,
       ranged: true, speed: 126, stopRange: 395,
@@ -307,7 +314,7 @@ DWR.CONFIG = {
       discharge: { windup: 0.44, recovery: 0.69, radius: 225, damageMul: 0.92 },
       silverSentinel: {
         dash: { initial: 0.8, cooldown: 4, windup: 0.20, duration: 0.32, recovery: 0.35, gap: 115 },
-        beam: { initial: 6.5, cooldown: 13, windup: 0.50, recovery: 0.71, damageMul: 0.68 },
+        beam: { initial: 3.2, cooldown: 8, windup: 1.10, recovery: 0.71, damageMul: 0.68 },
         repair: { windup: 5.5, recovery: 0.96 }
       } },
     sealKeeper: { name: "Смотритель печатей", hp: 155, dmg: 18, interval: 2.45, sizeMul: 0.72, lift: 64,
@@ -352,6 +359,7 @@ DWR.CONFIG = {
     ember: { name: "Ожог от болта", duration: 3, tickSec: 1, healthFraction: 0.025, dispelPriority: 1, color: "#ffc07f" },
     whelpBurn: { name: "Поджог дракончика", duration: 4, tickSec: 1, healthFraction: 0.03,
       dispelPriority: 2, color: "#ff9b60" },
+    dragonExposed: { name: "Уязвимость после выдоха", duration: 2.5, damageTakenMultiplier: 1.5, color: "#ffe496" },
     bloodlust: { name: "Жажда крови", duration: 10, damageMultiplier: 2.5, attackSpeedMultiplier: 2.5,
       dispelBuff: true, color: "#fb7969" },
     burning: { name: "Горение", duration: 5, tickSec: 1, healthFraction: 0.0625, dispelPriority: 3, color: "#ff9b60", bossSpecial: true, area: true },

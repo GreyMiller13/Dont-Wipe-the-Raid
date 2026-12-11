@@ -4,7 +4,8 @@ window.DWR = window.DWR || {};
 
 DWR.Bestiary = (function () {
   const S = DWR.State;
-  const portrait = kind => DWR.Assets.assetUrl(`bestiary/${kind}.webp`);
+  const portrait = kind => DWR.Assets.assetUrl(DWR.LichCastleMotion?.has(kind)
+    ? DWR.LichCastleMotion.file(kind) : `bestiary/${kind === "castleLich" ? "lich" : kind}.webp`);
 
   function renderCard(location, kind, known) {
     if (!known) return `
@@ -58,8 +59,9 @@ DWR.Bestiary = (function () {
     const room = rooms.find(({ enemies, fusion }) => enemies.includes(kind) || fusion === kind) ?? rooms[0];
     // У широкого портрета волка прозрачное поле под лапами уже выводит их на тропу.
     const alignToLedge = location === "frostPass" && kind !== "whiteWolf";
-    const portraitStyle = alignToLedge
-      ? ` style="--portrait-floor: 78%; --scene-floor: ${room.floorY / config.canvas.h}; --figure-lift: ${(enemy.lift ?? 0) / room.floorY}"`
+    const castle = DWR.LichCastleMotion?.has(kind);
+    const portraitStyle = alignToLedge || castle
+      ? ` style="--portrait-floor: ${alignToLedge ? 78 : 96}%; --scene-floor: ${room.floorY / config.canvas.h}; --figure-lift: ${(enemy.lift ?? 0) / room.floorY}"`
       : "";
     const entry = DWR.BESTIARY[kind] ?? {};
     const chapters = entry.encounters

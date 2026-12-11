@@ -118,7 +118,9 @@ DWR.Assets = (function () {
   }
 
   function loadEnemy(group, kind, enemy) {
-    if (DWR.FrostPassSprites?.has(kind)) {
+    if (DWR.LichCastleMotion.has(kind)) {
+      for (const id of DWR.LichCastleMotion.files(kind)) group.sprite(id, DWR.LichCastleMotion.file(id));
+    } else if (DWR.FrostPassSprites?.has(kind)) {
       for (const id of DWR.FrostPassSprites.files(kind)) group.sprite(id, DWR.FrostPassSprites.file(id));
     } else if (DWR.AncientMagicMotion.has(kind)) {
       for (const id of DWR.AncientMagicMotion.files(kind)) group.sprite(id, DWR.AncientMagicMotion.file(id));
@@ -229,6 +231,11 @@ DWR.Assets = (function () {
       const enemy = enemies[kind];
       loadEnemy(group, kind, enemy);
       if (enemy.buff) loadStatusIcon(group, enemy.buff.id);
+    }
+    if (kinds.has("castleLich")) {
+      for (const id of ["lich-amulet", "lich-amulet-broken"]) {
+        group.sprite(id, "../sprites/lich-castle/" + id + ".webp");
+      }
     }
     if (room.chest) {
       group.sprite("chest-v2");

@@ -28,16 +28,18 @@ window.DWR = window.DWR || {};
   };
   DWR.currentScreen = () => current;
 
-  DWR.startRun = async function (location = "dungeon", treasureOnly = false) {
+  DWR.startRun = async function (location = "dungeon", treasureOnly = false, throneOnly = false) {
     const config = DWR.CONFIG.locations[location];
     if (pendingRun || !config?.rooms.length || !DWR.State.locationUnlocked(location)) return;
     if (treasureOnly && !DWR.State.treasureAvailable(location)) return;
+    if (throneOnly && (treasureOnly || !DWR.Run.canReplayThrone(location))) return;
     const request = {};
     pendingRun = request;
     try {
-      await DWR.Assets.preloadRoom(treasureOnly ? config.treasure : config.rooms[0]);
+      const firstRoom = throneOnly ? config.rooms.at(-1) : treasureOnly ? config.treasure : config.rooms[0];
+      await DWR.Assets.preloadRoom(firstRoom);
       if (pendingRun !== request) return;
-      if (DWR.Run.start(location, treasureOnly)) DWR.showScreen("game");
+      if (DWR.Run.start(location, treasureOnly, throneOnly)) DWR.showScreen("game");
     } finally {
       if (pendingRun === request) pendingRun = null;
     }

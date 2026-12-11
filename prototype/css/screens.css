@@ -118,6 +118,25 @@
   object-fit: contain;
 }
 .scr-prologue > .btn { grid-row: 2; }
+.scr-illustration {
+  position: relative;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 0;
+  container-type: inline-size;
+}
+.scr-illustration figcaption {
+  position: absolute;
+  inset: 65.5% 4.8% 3.5%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #381b10;
+  font: 1.56cqw/1.16 Georgia, serif;
+}
+.scr-illustration h2 { margin: 0; font-size: 2.65cqw; line-height: 1.1; }
+.scr-illustration p { margin: 0; text-wrap: pretty; }
 .scr-comic-status { align-self: center; margin: 0; color: var(--muted); }
 .scr-menu-icon {
   display: grid;

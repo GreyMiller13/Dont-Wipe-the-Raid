@@ -1309,6 +1309,13 @@ check("Город открывается после Разлома, за 14 бо
   city.rooms.slice(0, -1).every(index => DWR.CONFIG.rooms[index].enemies.length) &&
   DWR.CONFIG.rooms[cityArena].boss && DWR.CONFIG.rooms[cityArena].enemies.join() === "black-dragon" &&
   DWR.CONFIG.rooms[city.treasure].chest && !state.treasureAvailable("dragonCity"));
+const cityFinalGroups = [
+  ["drakonid-warrior", "drakonid-warrior", "black-whelp"],
+  ["black-whelp", "black-whelp", "drakonid-shaman"],
+  ["drakonid-warrior", "black-whelp", "drakonid-shaman"]
+];
+check("В комнатах 12–14 Города гномов появляются три заданных отряда",
+  cityFinalGroups.every((group, i) => DWR.CONFIG.rooms[city.rooms[11 + i]].enemies.join() === group.join()));
 
 function prepareCity(room) {
   const run = prepareForge(city.rooms[room]);
@@ -1473,6 +1480,8 @@ try {
   const [dragon] = run.enemies;
   const { warrior: dragonTank, ranger: archer, priest } = run.heroes;
   const { paw, breath, summon } = dragon.def.dragon;
+  check("У Чёрного дракона 1300 ОЗ, подготовка дыхания занимает 1,5 с",
+    dragon.hp === 1300 && dragon.maxHp === 1300 && breath.windup === 1.5 && breath.damageMul === 1.03);
   dragon.summonT = Infinity;
   const spawnX = DWR.CONFIG.canvas.w * dragon.def.city.spawnX;
   stepFor(run, 1.2);
@@ -1494,31 +1503,69 @@ try {
   const breathWindup = dragon.attack?.dragonMove === "breath" && S.specialAttackKey(dragon) === "dragonBreath" &&
     !dragon.attack.hit && dragonTank.hp === hpAfterPaw && archer.hp === 800;
   stepFor(run, 0.01);
-  const breathRelease = dragon.attack.hit && near(dragon.attack.t, breath.windup) && archer.hp === 800;
+  const breathRelease = dragon.attack.hit && near(dragon.attack.t, breath.windup) && archer.hp === 800 &&
+    !dragon.effects.has("dragonExposed");
   stepFor(run, breath.expand);
   const hpAfterBreath = [dragonTank.hp, archer.hp];
   check("Дыхание выпускается после каста и достаёт до героев по мере роста струи",
-    breathWindup && breathRelease && dragonTank.hp < hpAfterPaw && archer.hp < 800 && priest.hp === 800);
+    breathWindup && breathRelease && dragonTank.hp < hpAfterPaw &&
+    archer.hp === 800 - Math.round(dragon.dmg * breath.damageMul) && priest.hp === 800);
   priest.x = archer.x;
-  stepFor(run, breath.active - breath.expand);
+  stepFor(run, breath.active - breath.expand - 0.01);
+  const protectedWhileBreathing = !dragon.effects.has("dragonExposed");
+  stepFor(run, 0.01);
   check("Активное дыхание поражает вошедшего в огонь героя, каждый получает урон один раз",
     dragonTank.hp === hpAfterBreath[0] && archer.hp === hpAfterBreath[1] && priest.hp < 800);
 
   const hpBeforeMiss = dragonTank.hp;
-  stepFor(run, dragon.interval - breath.active);
+  const exposed = dragon.effects.get("dragonExposed");
+  run.equipped.add("powerStrike");
+  const hitWhileExposed = strikeFor(run, dragon, 40);
+  stepFor(run, 2.475);
+  check("После последнего мгновения огня дракон уязвим 2,5 с, удар на 40 снимает 60 ОЗ",
+    protectedWhileBreathing && exposed?.duration === 2.5 && dragon.effects.has("dragonExposed") &&
+    hitWhileExposed && dragon.hp === dragon.maxHp - 60);
+  stepFor(run, 0.025);
+  const exposureExpired = !dragon.effects.has("dragonExposed");
+  const normalStrike = strikeFor(run, dragon, 40);
+  stepFor(run, dragon.interval - breath.active - 2.5);
   dragonTank.x = dragon.x - paw.reach - 35;
   S.applyStatus(dragonTank, "stunned", paw.windup + 0.01);
   stepFor(run, paw.windup);
+  check("По окончании уязвимости тот же удар снова снимает 40 ОЗ",
+    exposureExpired && normalStrike && dragon.hp === dragon.maxHp - 100);
   check("Удар лапой промахивается, если воин вышел из зоны контакта", dragon.attack.hit && dragonTank.hp === hpBeforeMiss);
 
   stepFor(run, dragon.interval + breath.windup + 0.10);
   const breathing = dragon.attack?.dragonMove === "breath" && dragon.attack.hit;
-  run.equipped.add("powerStrike");
   const finishingStrike = strikeFor(run, dragon, dragon.hp + 1);
   stepFor(run, 0.8);
   check("Гибель Чёрного дракона прекращает дыхание и выдаёт одно событие победы над боссом",
     breathing && finishingStrike && !dragon.alive && !dragon.attack && !S.inBattle(run) &&
     run.events.filter(event => event.type === "kill" && event.boss && event.unit === dragon).length === 1);
+
+  run = prepareDragonBattle();
+  const [interruptedDragon] = run.enemies;
+  interruptedDragon.nextDragonBreath = true;
+  interruptedDragon.atkT = 0;
+  S.tick(run, 0);
+  const windingUp = S.specialAttackKey(interruptedDragon) === "dragonBreath";
+  run.noiseBombsLeft = 1;
+  const bombThrown = S.useGround(run, "noiseBomb", interruptedDragon.x);
+  stepFor(run, breath.windup + breath.active + 0.025);
+  check("Прерывание дыхания до выпуска сохраняет здоровье группы и не открывает окно уязвимости",
+    windingUp && bombThrown && run.fx.some(f => f.type === "castInterrupted" && f.unit === interruptedDragon) &&
+    Object.values(run.heroes).every(hero => hero.hp === hero.maxHp) && !interruptedDragon.effects.has("dragonExposed"));
+
+  stepFor(run, interruptedDragon.atkT);
+  run.equipped.add("hunterMark");
+  run.equipped.add("powerStrike");
+  const markApplied = S.useTargeted(run, "hunterMark", interruptedDragon.uid);
+  stepFor(run, breath.windup + breath.active);
+  const stackedStrike = strikeFor(run, interruptedDragon, 40);
+  stepFor(run, 0.8);
+  check("Метка охотника и уязвимость после дыхания вместе повышают урон с 40 до 69",
+    markApplied && stackedStrike && near(interruptedDragon.maxHp - interruptedDragon.hp, 69));
 
   run = prepareDragonBattle();
   const [summoner] = run.enemies;
@@ -1527,13 +1574,16 @@ try {
   stepFor(run, summon.initial - 0.025);
   const beforeSummon = summoner.attack?.dragonMove !== "summon";
   stepFor(run, 0.025);
+  for (let elapsed = 0; elapsed < breath.recovery && summoner.attack?.dragonMove !== "summon"; elapsed += 0.025) {
+    S.tick(run, 0.025);
+  }
   const summonCast = S.specialAttackKey(summoner) === "dragonSummon" && !summoner.attack.hit;
   stepFor(run, summon.windup - 0.025);
   const beforeRelease = run.enemies.length === 1;
   stepFor(run, 0.025);
   const firstWave = run.enemies.slice(1);
   const [leftWhelp, rightWhelp, secondLeftWhelp] = firstWave;
-  check("Через восемь секунд дракон начинает каст и призывает ровно троих за краями поля",
+  check("Через восемь секунд дракон при первой возможности начинает призыв троих за краями поля",
     beforeSummon && summonCast && beforeRelease && firstWave.length === 3 &&
     firstWave.every(whelp => whelp.kind === summon.minion && whelp.summonedBy === summoner.uid && whelp.noLoot &&
       whelp.walking && !whelp.attack && !S.targetable(whelp)) &&
@@ -1585,6 +1635,37 @@ try {
 } finally {
   Math.random = cityRandom;
 }
+
+// --- Древняя магия: общее время восстановления лечения в комнате ---
+const ancientRooms = DWR.CONFIG.locations.ancientMagic.rooms;
+run = prepareForge(ancientRooms[9]);
+const [bronze, firstKeeper, secondKeeper] = run.enemies;
+const support = firstKeeper.def.support;
+const healingBronze = keeper => keeper.attack?.ancientMove === "sealHeal" && !keeper.attack.hit;
+bronze.hp = 1;
+firstKeeper.ancientT = secondKeeper.ancientT = Infinity;
+S.tick(run, 0);
+const firstCast = healingBronze(firstKeeper) && !healingBronze(secondKeeper);
+stepFor(run, support.windup);
+const firstHeal = bronze.hp;
+S.applyStatus(firstKeeper, "stunned", 6);
+stepFor(run, 4.2 - support.windup - 0.025);
+check("Два Смотрителя лечат раненого дозорного один раз до истечения общих 4,2 с",
+  firstCast && near(firstHeal, 1 + bronze.maxHp * support.healFraction) &&
+  bronze.hp === firstHeal && !healingBronze(secondKeeper) && run.fx.filter(f => f.type === "sealHeal").length === 1);
+stepFor(run, 0.025);
+const secondCast = healingBronze(secondKeeper) && secondKeeper.attack.lockedTarget === bronze;
+stepFor(run, support.windup);
+check("Второй Смотритель может начать лечение ровно через 4,2 с после начала первого",
+  secondCast && near(bronze.hp - firstHeal, bronze.maxHp * support.healFraction));
+S.spawnRoom(run, ancientRooms[6]);
+const [nextBronze, nextKeeper] = run.enemies;
+nextBronze.hp = 1;
+S.tick(run, 0);
+stepFor(run, support.windup);
+check("В новой комнате Смотритель сразу лечит, даже если в предыдущей только что прошёл каст",
+  run.fx.some(f => f.type === "sealHeal" && f.caster === nextKeeper && f.unit === nextBronze) &&
+  near(nextBronze.hp, 1 + nextBronze.maxHp * support.healFraction));
 
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : "\nПРОВАЛОВ: " + failures);
 process.exit(failures === 0 ? 0 : 1);

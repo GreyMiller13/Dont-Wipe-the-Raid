@@ -5,7 +5,7 @@ window.DWR = window.DWR || {};
 
 DWR.Screens = (function () {
 
-  let resultsFilled = false;   // showResults уже заполнил экран итогов — redraw не трогает
+  let pendingResult = null;    // первый показ отрисует заглушку, затем showResults передаёт результат рейда
   let selectedLocation = null;
   let welcomeImage = null;
   let prologueImage = null;
@@ -151,7 +151,7 @@ DWR.Screens = (function () {
     return prologueImage;
   }
 
-  function renderIllustratedScreen(id, title, image, buttonLabel, onContinue) {
+  function renderIllustratedScreen(id, title, image, buttonLabel, onContinue, caption) {
     const el = document.getElementById("screen-" + id);
     el.innerHTML = `
       <main class="scr-prologue" aria-label="${title}" tabindex="-1">
@@ -160,7 +160,15 @@ DWR.Screens = (function () {
     const main = el.querySelector("main");
     if (image) {
       image.fetchPriority = "high";
-      main.prepend(image);
+      if (caption) {
+        const figure = document.createElement("figure");
+        figure.className = "scr-illustration";
+        figure.innerHTML = `<figcaption>${caption}</figcaption>`;
+        figure.prepend(image);
+        main.prepend(figure);
+      } else {
+        main.prepend(image);
+      }
     }
     el.querySelector("button").addEventListener("click", onContinue, { once: true });
     main.focus();
@@ -651,12 +659,6 @@ DWR.Screens = (function () {
   ];
   const lichBattlePlan = { image: "lich-diary-battle-plan.webp", title: "План боя",
     alt: "На привале жрица показывает амулет в дневнике. Отряд намечает удар, когда Лич откроет портал, и собирается в путь." };
-  const lichDiaryScenes = new Map([
-    ["priestess", { image: "lich-diary-priestess-thoughts.webp", title: "Мысли жрицы",
-      alt: "Жрица читает ритуал у костра, представляет свою руку костяной и прикрывает дневник." }],
-    ["victory", lichBattlePlan],
-    ["fear", lichBattlePlan]
-  ]);
 
   function lichDiaryDialog() {
     return `
@@ -692,6 +694,9 @@ DWR.Screens = (function () {
       const page = pages[index];
       image.alt = page.alt;
       image.src = "assets/backgrounds/" + page.image;
+      // Реплика воина для отложенной концовки «Проклятие ужаса».
+      // caption.textContent = page === lichBattlePlan && S.lichEndingRoute() === "fear"
+      //   ? "План боя. «Только бы снова не дрогнуть», — шепчет воин." : page.title;
       caption.textContent = page.title;
       prev.disabled = index === 0;
       next.disabled = index === pages.length - 1;
@@ -699,13 +704,14 @@ DWR.Screens = (function () {
       if (active === next && next.disabled) prev.focus();
     }
 
-    trigger.addEventListener("click", () => {
-      const { lichDiaryDeciphered, lichFinalRoute } = S.data;
-      pages = lichDiaryRunes;
-      if (lichDiaryDeciphered) {
-        const scene = lichDiaryScenes.get(lichFinalRoute);
-        pages = scene ? [...lichDiaryTranslation, scene] : lichDiaryTranslation;
+    image.addEventListener("load", () => {
+      if (dialog.open && DWR.currentScreen() === "camp" && pages[index] === lichBattlePlan &&
+          image.currentSrc.endsWith("/" + lichBattlePlan.image) && image.naturalWidth > 0) {
+        S.markLichBattlePlanSeen();
       }
+    });
+    trigger.addEventListener("click", () => {
+      pages = S.data.lichDiaryDeciphered ? [...lichDiaryTranslation, lichBattlePlan] : lichDiaryRunes;
       showPage(0);
       dialog.showModal();
     });
@@ -918,6 +924,7 @@ DWR.Screens = (function () {
                 <div class="scr-location-buttons">
                   <button class="btn btn-gold" id="scr-btn-fight">В бой</button>
                   ${treasure ? '<button class="btn" id="scr-btn-treasure">Сокровищница</button>' : ""}
+                  ${id === "lichCastle" && S.data.lichEndings.length ? '<button class="btn" id="scr-btn-throne">В тронный зал</button>' : ""}
                 </div>
                 <p class="scr-raid-load-status" role="status" hidden></p>
               </div>
@@ -962,15 +969,16 @@ DWR.Screens = (function () {
     const isCurrent = () => page.isConnected && DWR.currentScreen() === "location";
     const fight = page.querySelector("#scr-btn-fight");
     const vault = page.querySelector("#scr-btn-treasure");
+    const throne = page.querySelector("#scr-btn-throne");
     const status = page.querySelector(".scr-raid-load-status");
-    const buttons = [fight, vault].filter(Boolean);
-    async function start(button, treasureOnly) {
+    const buttons = [fight, vault, throne].filter(Boolean);
+    async function start(button, treasureOnly = false, throneOnly = false) {
       const label = button.textContent;
       buttons.forEach(action => { action.disabled = true; });
       button.textContent = "Загрузка…";
       status.hidden = true;
       try {
-        await DWR.startRun(id, treasureOnly);
+        await DWR.startRun(id, treasureOnly, throneOnly);
       } catch {
         if (isCurrent()) {
           status.hidden = false;
@@ -981,8 +989,9 @@ DWR.Screens = (function () {
         button.textContent = label;
       }
     }
-    fight.addEventListener("click", () => start(fight, false));
+    fight.addEventListener("click", () => start(fight));
     vault?.addEventListener("click", () => start(vault, true));
+    throne?.addEventListener("click", () => start(throne, false, true));
     el.querySelector("#scr-btn-upgrade").addEventListener("click", () => DWR.showScreen("upgrade"));
     el.querySelector("#scr-btn-panel").addEventListener("click", () => DWR.showScreen("panel"));
     el.querySelector("#scr-btn-bestiary").addEventListener("click", () => DWR.showScreen("bestiary"));
@@ -1002,6 +1011,7 @@ DWR.Screens = (function () {
   const combatNumbers = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
   const heroAttacks = { sword: "Автоатака мечом", arrow: "Автовыстрел из лука" };
   const enemyAttacks = {
+    plagueAura: "Чумная аура", plagueBurst: "Чумной взрыв",
     frostBolt: "Ледяной шар", yetiSlam: "Удар о землю", iceVortex: "Ледяной вихрь",
     iceBreath: "Ледяное дыхание", frostPassCold: "Ледяная стужа",
     melee: "Удар в ближнем бою", enemy: "Удар в ближнем бою", enemyArrow: "Выстрел из лука",
@@ -1124,12 +1134,50 @@ DWR.Screens = (function () {
     select?.addEventListener("change", draw);
   }
 
+  /* Эти две сюжетные ветки отложены.
+  const lichEpilogues = {
+    fear: {
+      title: "Проклятие ужаса", image: "lich-epilogue-fear.webp",
+      alt: "Лич протягивает руку, и отряд в ужасе покидает зал. На троне вновь смыкается тьма.",
+      passages: ["«Вы всегда находили дорогу назад. Найдите её и теперь». Воин первым опускает щит. Жрица хочет окликнуть его, но у неё перехватывает горло. В дверях лучник всё-таки оборачивается. Лич по-прежнему сидит на троне."]
+    },
+    priestess: {
+      title: "Новый Лич", image: "lich-epilogue-priestess.webp",
+      alt: "У поверженного Лича жрица вспоминает гибель товарища. Она повторяет ритуал и костяными пальцами поднимает корону.",
+      passages: ["Лич рассыпается в прах. Рядом с треснувшим амулетом лежит корона. Жрица вспоминает, как держала на руках павшего товарища и как погас свет под её ладонью.",
+        "«В следующий раз я смогу его вернуть». Она чертит в золе руны из дневника и прижимает к груди свой амулет. Корону поднимает уже костяная рука."]
+    },
+  };
+  */
+
+  function renderLichVictory(result) {
+    const comic = new Image(1536, 1024);
+    comic.alt = "Жрица разбивает амулет Лича. Корона и осколки остаются у трона. Воин, лучник и жрица возвращаются в гильдию, где их встречает глава.";
+    comic.fetchPriority = "high";
+    comic.src = "assets/backgrounds/lich-epilogue-victory.webp?v=2";
+    const portrait = new Image(1280, 720);
+    portrait.alt = "Глава гильдии поднимает кружку за вернувшийся отряд.";
+    renderIllustratedScreen("results", "Истинная победа", comic, "Далее", () => {
+      renderIllustratedScreen("results", "Поздравление главы гильдии", portrait, "Далее", () => {
+        renderResults(result);
+        document.querySelector("#screen-results main")?.focus();
+      }, `
+        <h2>С победой, глава рейда!</h2>
+        <p>Лич уже открывал портал, и всё же ты успел заметить, что его амулет уязвим. Ты выбрал верный миг для удара, и на этот раз Личу не удалось сбежать.</p>
+        <p>Ты хорошо командовал. Знал, когда воину держать удар, когда жрице поберечь силы и когда лучнику пора бить в полную силу. В разгар боя ты видел, что нужно каждому из троих. Под твоим началом они одолели врага, за которым так долго шли.</p>
+        <p>За тебя, глава рейда, и за отряд, который ты привёл к победе!</p>`);
+    });
+    portrait.fetchPriority = "low";
+    portrait.src = "assets/backgrounds/guild-master-victory.webp?v=1";
+  }
+
   function renderResults(result) {
     const el = document.getElementById("screen-results");
     if (!el) return;
-    const titles = { win: "Победа!", wipe: "Отряд пал…", retreat: "Отступление", explored: "Отряд дошёл до зала награды" };
+    const titles = { win: result?.treasureOnly ? "Награда получена" : "Победа!", wipe: "Отряд пал…", retreat: "Отступление",
+      explored: DWR.CONFIG.locations[result?.location]?.explorationResult ?? "Отряд дошёл до зала награды" };
     const reason = result?.reason || "retreat";
-    const title = result?.treasureOnly && reason === "win" ? "Награда получена" : titles[result?.reason] || "Забег завершён";
+    const title = result?.lichEscape ? "Группа не знает, как победить Лича…" : titles[result?.reason] || "Забег завершён";
     const { coins = 0, runes = 0, victoryTrophies = 0, roomsCleared = 0, roomsTotal = 0, roomId = 1, location = "dungeon",
       party = [], combatReports = [] } = result || {};
     const locations = DWR.CONFIG.locations;
@@ -1142,12 +1190,12 @@ DWR.Screens = (function () {
         <div><strong>${DWR.CONFIG.heroes[id].name}</strong><span>${alive ? Math.ceil(hp) + " / " + maxHp + " ОЗ" : "Пал в бою"}</span></div>
       </div>`).join("");
     el.innerHTML = `
-      <main class="scr-location scr-results-page">
-        <header class="scr-statusbar"><h2 class="scr-h2">Итоги рейда</h2></header>
+      <main class="scr-location scr-results-page" tabindex="-1" aria-labelledby="scr-results-heading">
+        <header class="scr-statusbar"><h2 class="scr-h2" id="scr-results-heading">Итоги рейда</h2></header>
         <section class="scr-result-art">
           <img src="${DWR.Assets.roomUrl(room)}" alt="">
           <div>
-            <div class="scr-location-meta">${DWR.CONFIG.locations[location].name}</div>
+            ${result?.lichEscape ? "" : `<div class="scr-location-meta">${locations[location].name}</div>`}
             <h3 class="scr-results-title scr-results-${reason}">${title}</h3>
           </div>
         </section>
@@ -1189,12 +1237,16 @@ DWR.Screens = (function () {
         case "news": return renderNews();
         case "location": return renderLocation();
         case "camp": return renderCamp();
-        case "results": if (!resultsFilled) renderResults(null);
+        case "results": {
+          if (pendingResult === undefined) return;
+          const result = pendingResult;
+          pendingResult = undefined;
+          return result?.lichEnding === "victory" ? renderLichVictory(result) : renderResults(result);
+        }
       }
     },
     showResults(result) {
-      resultsFilled = true;
-      renderResults(result);
+      pendingResult = result;
     }
   };
 })();

@@ -139,6 +139,37 @@ function checkBeamAndProtection() {
   }
 }
 
+function checkBeamTimingAndInterrupt() {
+  const { run, boss } = fixture();
+  let elapsed = 0;
+  stepUntil(run, 4, "Первый луч должен начать готовиться на 3,2 с", () => {
+    elapsed += dt;
+    return boss.attack?.ancientMove === move("Beam");
+  });
+  assert.ok(Math.abs(elapsed - 3.2) < 1e-8);
+  assert.equal(boss.attack.windup, 1.1);
+  assert.equal(boss.silverSentinel.beamT, 8);
+  const firstBeam = boss.attack;
+  const before = run.heroOrder.map(id => run.heroes[id].hp);
+  stepUntil(run, 0.6, "Дозорный продолжает подготовку луча", () => firstBeam.t >= 0.45);
+  run.noiseBombsLeft = 1;
+  assert.equal(sim.useGround(run, "noiseBomb", boss.x), true);
+  stepUntil(run, 0.65, "Шумовая бомба должна прервать луч до выпуска", () =>
+    run.fx.some(f => f.type === "castInterrupted" && f.unit === boss));
+  assert.ok(!firstBeam.hit && boss.attack !== firstBeam);
+  const untilImpact = firstBeam.windup - firstBeam.t + dt;
+  const remaining = boss.silverSentinel.beamT;
+  let sinceBomb = 0;
+  stepUntil(run, remaining + 2, "Луч должен вернуться после восстановления", () => {
+    sinceBomb += dt;
+    assert.ok(!run.fx.some(f => f.type === move("Beam")));
+    if (sinceBomb <= untilImpact) assert.deepEqual(run.heroOrder.map(id => run.heroes[id].hp), before);
+    return boss.attack?.ancientMove === move("Beam");
+  });
+  assert.ok(sinceBomb + 1e-8 >= remaining);
+  assert.equal(boss.silverSentinel.beamT, 8);
+}
+
 function checkDischarge() {
   const { run, boss } = fixture();
   throwBomb(run, boss, boss.maxArmor);
@@ -195,6 +226,7 @@ function checkArmorAndRepair() {
 
 checkMovementAndSword();
 checkBeamAndProtection();
+checkBeamTimingAndInterrupt();
 checkDischarge();
 checkArmorAndRepair();
 console.log("Серебряный дозорный прошёл проверку рывков, меча, луча, перенаправления, разряда и цикла ремонта");
