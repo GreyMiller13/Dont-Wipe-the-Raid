@@ -24,6 +24,21 @@ DWR.Screens = (function () {
         : `<img fetchpriority="${priority}" src="${menuIconUrl(id)}" alt="">`}${label}
     </button>`;
 
+  function updateSaveIndicator() {
+    const button = document.getElementById("scr-btn-profile");
+    if (!button) return;
+    const profile = DWR.CloudProfile;
+    const mode = profile.saveMode;
+    const labels = {
+      guest: "Прогресс хранится только в этом браузере",
+      cloud: profile.localServer ? "Прогресс сохранён в тестовом профиле" : "Прогресс сохранён в облаке",
+      pending: "Идёт синхронизация прогресса…",
+      error: "Ошибка синхронизации. Откройте профиль."
+    };
+    button.dataset.mode = mode;
+    button.querySelector("#scr-save-indicator").textContent = labels[mode];
+  }
+
   // ---------- Экран: главное меню ----------
   function renderMenu() {
     const el = document.getElementById("screen-menu");
@@ -41,7 +56,7 @@ DWR.Screens = (function () {
           <p class="scr-intro">Веди отряд в бой. Вернись с победой. И снова в рейд.</p>
           <div class="scr-menu-actions">
             ${started ? menuButton("continue", "Продолжить") : ""}
-            ${menuButton("new", "Новая игра", confirmNew ? 'aria-haspopup="dialog" aria-controls="scr-confirm-new"' : "")}
+            ${menuButton("new", "Новая игра", `aria-haspopup="dialog" aria-controls="${cloud ? "scr-confirm-new" : "scr-profile"}"`)}
             ${menuButton("trailer", "Трейлер", 'aria-haspopup="dialog"')}
           </div>
         </div>
@@ -49,7 +64,8 @@ DWR.Screens = (function () {
           <div class="scr-menu-utilities">
             ${started ? menuButton("stats", "Статистика", 'aria-haspopup="dialog" aria-controls="scr-raid-stats"') : ""}
             ${menuButton("settings", "Настройки", 'aria-haspopup="dialog"')}
-            ${menuButton("profile", "Профиль", 'aria-haspopup="dialog" aria-controls="scr-profile"')}
+            ${menuButton("profile", 'Профиль<span id="scr-save-indicator" role="tooltip"></span>',
+              'aria-label="Профиль" aria-describedby="scr-save-indicator" aria-haspopup="dialog" aria-controls="scr-profile"')}
           </div>
           <div class="scr-menu-utilities">
             ${menuButton("news", "Что нового", 'aria-controls="screen-news"')}
@@ -76,25 +92,28 @@ DWR.Screens = (function () {
     };
     const flags = { started: true, welcomePending: hasWelcome, prologuePending: hasPrologue };
     const startLocalGame = () => {
-      S.reset();
-      Object.assign(S.data, flags);
+      S.restore(S.newGameData(flags));
       S.save();
       continueGame();
     };
 
     const newButton = el.querySelector("#scr-btn-new");
-    if (hasPrologue && confirmNew) newButton.addEventListener("click", () => preloadPrologue("low"));
+    if (hasPrologue) newButton.addEventListener("click", () => preloadPrologue("low"));
     if (started) {
       el.querySelector("#scr-btn-continue").addEventListener("click", continueGame);
       bindDialog(el.querySelector("#scr-btn-stats"), el.querySelector("#scr-raid-stats"));
     }
-    if (confirmNew) {
-      bindNewGame(newButton, el.querySelector("#scr-confirm-new"), cloud, flags, cloud ? continueGame : startLocalGame);
-    } else newButton.addEventListener("click", startLocalGame);
+    const confirmDialog = el.querySelector("#scr-confirm-new");
+    if (confirmNew) bindNewGame(cloud ? newButton : null, confirmDialog, cloud, flags, cloud ? continueGame : startLocalGame);
+    if (!cloud) newButton.addEventListener("click", () => DWR.ProfileDialog.offer({
+      flags, continueGame,
+      playGuest: () => started ? confirmDialog.showModal() : startLocalGame()
+    }));
     el.querySelector("#scr-btn-trailer").addEventListener("click", showTrailer);
     el.querySelector("#scr-btn-news").addEventListener("click", () => DWR.showScreen("news"));
     bindSettings(el);
     DWR.ProfileDialog.bind(el.querySelector("#scr-btn-profile"));
+    updateSaveIndicator();
     const feedback = el.querySelector("#scr-feedback");
     bindDialog(el.querySelector("#scr-btn-feedback"), feedback);
     feedback.querySelector("#scr-btn-feedback-open").addEventListener("click", () => feedback.close());
@@ -103,6 +122,7 @@ DWR.Screens = (function () {
 
   document.addEventListener("cloudprofilechange", event => {
     if (DWR.currentScreen?.() !== "menu") return;
+    updateSaveIndicator();
     if (!event.detail?.progressChanged && (DWR.CloudProfile?.profileId ?? null) === menuProfileId) return;
     if (document.querySelector('#scr-confirm-new[aria-busy="true"]')) return;
     renderMenu();
@@ -311,9 +331,10 @@ DWR.Screens = (function () {
   }
 
   function newGameDialog(cloud, started) {
+    const destination = DWR.CloudProfile.localServer ? "в тестовом профиле" : "в облачном профиле";
     const description = cloud
-      ? started ? "Текущий прогресс в облачном профиле будет перезаписан." : "Новая игра будет сохранена в облачном профиле."
-      : "Текущий прогресс будет перезаписан.";
+      ? started ? `Текущий прогресс ${destination} будет перезаписан.` : `Новая игра будет сохранена ${destination}.`
+      : "Гостевой прогресс в этом браузере будет перезаписан.";
     return `
       <dialog class="scr-dialog" id="scr-confirm-new" aria-labelledby="scr-confirm-title" aria-describedby="scr-confirm-description">
         <form method="dialog">
@@ -341,7 +362,8 @@ DWR.Screens = (function () {
       dialog.setAttribute("aria-busy", String(value));
       controls.forEach(button => { button.disabled = value; });
     };
-    bindDialog(trigger, dialog);
+    if (trigger) bindDialog(trigger, dialog);
+    else bindDialogBackdrop(dialog);
     dialog.addEventListener("cancel", event => { if (pending) event.preventDefault(); });
     dialog.addEventListener("close", () => { error.textContent = ""; });
     confirm.addEventListener("click", async () => {

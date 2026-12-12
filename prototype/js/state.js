@@ -219,10 +219,16 @@ DWR.State = (function () {
     save();
   }
 
-  function markRaidWipe() {
+  function markRaidWipe(firstFallen) {
     const raid = data.raidStats.active;
     if (!raid || raid.wiped) return;
     raid.wiped = true;
+    // Учитываем только подтверждённые поражения. В старых сохранениях этих наблюдений нет.
+    if (!raid.treasureOnly && !raid.bossDefeated) {
+      const location = raidLocation(raid.location);
+      if (raid.bossStartedAt !== null) location.bossWipes = (location.bossWipes ?? 0) + 1;
+      location.warriorFirstWipes = firstFallen === "warrior" ? (location.warriorFirstWipes ?? 0) + 1 : 0;
+    }
     save();
   }
 

@@ -18,10 +18,6 @@ DWR.Run = (function () {
   const HEADER_CONTROL_Y = BURGER.y + BURGER.h / 2;
   const MAP_STEP = 30;
   const firstMapX = roomCount => 1098 - (roomCount - 1) * MAP_STEP;
-  // Кнопка выхода и его подтверждение на разных сторонах, чтобы двойной щелчок не завершил рейд.
-  const PAUSE_CLOSE = { x: 444, y: 368, w: 188, h: 50 };
-  const PAUSE_LEAVE = { ...PAUSE_CLOSE, x: 648 };
-  const PAUSE_ONLY = { ...PAUSE_CLOSE, x: 490, w: 300 };
   const RETREAT_CONFIRM = {
     yes: { x: 444, y: 368, w: 188, h: 50 },
     no: { x: 648, y: 368, w: 188, h: 50 }
@@ -471,7 +467,6 @@ DWR.Run = (function () {
         }
       }
     }
-    if (sim.over === "wipe") DWR.State.markRaidWipe();
     recordEncounters();
     if (wasInBattle && !sim.over && !curRoom().boss && !DWR.Sim.inBattle(sim) && sim.stats.roomCoins > 0) {
       R.runCoins += sim.stats.roomCoins;
@@ -510,11 +505,13 @@ DWR.Run = (function () {
         floater(ev.unit.x, FLOOR - ev.unit.h - 8, "Лич скрылся", ev.unit.def.escape.tint);
       }
       if (ev.type === "heroDead") {
+        R.firstFallen ??= ev.hero.id;
         R.deaths.set(ev.hero, R.time);
         DWR.Audio.play("down", ev.hero.x);
         floater(ev.hero.x, FLOOR - 230, "Герой пал", "#d06a5a");
       }
     }
+    if (sim.over === "wipe") DWR.State.markRaidWipe(R.firstFallen);
     sim.events.length = 0;
     for (const unit of R.landingLoot) {
       const land = (unit.def.death ?? unit.def.fall)?.land;
@@ -1008,34 +1005,33 @@ DWR.Run = (function () {
     return true;
   }
 
-  function togglePause(x, y) {
+  function togglePause(x, y, sound = true) {
     if (!R || R.phase !== "room" || R.sim.over) return false;
-    R.menu = R.menu === "retreat" ? (R.retreatFromPause ? "pause" : null) : R.menu ? null : "pause";
-    R.retreatFromPause = false;
+    R.menu = R.menu ? null : "pause";
     cancelAim(x, y);
     updateCursor(x, y);
-    DWR.Audio.play("ui");
+    if (R.menu === "pause") {
+      R.pauseDialog = DWR.PauseTips.create(R, {
+        resume: () => togglePause(DWR.Input.x, DWR.Input.y, false),
+        canAdvance: canAdvance(),
+        canRetreat: canRetreat(),
+        canInterrupt: canInterruptWithBomb(R.sim)
+      });
+      document.getElementById("stage").append(R.pauseDialog);
+      R.pauseDialog.showModal();
+    } else if (R.pauseDialog) {
+      R.pauseDialog.close();
+      R.pauseDialog.remove();
+      R.pauseDialog = null;
+    }
+    if (sound) DWR.Audio.play("ui");
     return true;
   }
 
-  // Отступление через паузу позволяет завершить и бой, в котором отряду нечем нанести урон.
-  function mayLeave() {
-    return !R.treasureOnly && !curRoom().chest && !DWR.State.data.raidStats.active?.bossDefeated &&
-      !hasEscapingBoss() && !R.sim.lichEscaping;
-  }
-
   function menuClick(x, y) {
-    if (R.menu === "retreat" && inRect(x, y, RETREAT_CONFIRM.yes)) {
-      finalize("retreat");
-    } else if (R.menu === "pause" && mayLeave() && inRect(x, y, PAUSE_LEAVE)) {
-      R.menu = "retreat";
-      R.retreatFromPause = true;
-    } else if (inRect(x, y, R.menu === "retreat" ? RETREAT_CONFIRM.no : pauseContinueButton())) {
-      togglePause(x, y);
-    }
-  }
-  function pauseContinueButton() {
-    return mayLeave() ? PAUSE_CLOSE : PAUSE_ONLY;
+    if (R.menu !== "retreat") return;
+    if (inRect(x, y, RETREAT_CONFIRM.yes)) finalize("retreat");
+    else if (inRect(x, y, RETREAT_CONFIRM.no)) togglePause(x, y);
   }
   function toast(text) { R.notice = { text, until: R.time + 1.5 }; }
   const inRect = (x, y, r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -1151,6 +1147,12 @@ DWR.Run = (function () {
 
   const interruptHints = new Set(["howl", "bloodlust", "dragonBreath", "swampVolley", "riftSpike", "silverSentinelBeam",
     "yetiSlam", "iceBreath", "iceVortex", "bansheeScream", "lifeDrain"]);
+  function canInterruptWithBomb(sim) {
+    return DWR.Sim.canThrowBomb(sim, "noiseBomb") && !sim.bombThrows.length &&
+      sim.enemies.some(e => e.alive && e.attack && !e.attack.hit && !e.def.interruptImmune && !e.effects.has("riftStone") &&
+        e.attack.windup - e.attack.t > DWR.CONFIG.skills.noiseBomb.flight &&
+        interruptHints.has(DWR.Sim.specialAttackKey(e)));
+  }
   function combatHint() {
     const sim = R.sim;
     const key = id => DWR.State.data.settings.skillHotkeys[R.tempPanel.indexOf(id)]?.label;
@@ -1161,10 +1163,7 @@ DWR.Run = (function () {
         (sim.heroes[id].effects.has("frozen") || sim.heroes[id].effects.has("swampMark")));
       if (target) return "Снимите эффект · " + key("dispel") + " и портрет героя «" + DWR.CONFIG.heroes[target].name + "»";
     }
-    if (key("noiseBomb") && DWR.Sim.canThrowBomb(sim, "noiseBomb") && !sim.bombThrows.length &&
-        sim.enemies.some(e => e.alive && e.attack && !e.attack.hit && !e.def.interruptImmune &&
-          e.attack.windup - e.attack.t > DWR.CONFIG.skills.noiseBomb.flight &&
-          interruptHints.has(DWR.Sim.specialAttackKey(e)))) {
+    if (key("noiseBomb") && canInterruptWithBomb(sim)) {
       return "Прервите атаку · " + key("noiseBomb") + " и щелчок под врагом";
     }
     if (R.location === "dungeon" && !DWR.State.locationCleared("dungeon") && key("hunterMark") &&
@@ -2828,13 +2827,11 @@ DWR.Run = (function () {
 
   function drawHeader(ctx) {
     const room = curRoom();
-    const number = R.throneOnly ? DWR.CONFIG.locations[R.location].rooms.length : R.roomIdx + 1;
-    const subtitle = room.zone ? room.zone + " · " + number + ". " + room.name
-      : R.treasureOnly ? "Сокровищница" : "Комната " + number + " из " + R.seq.length +
-        (room.chest ? " · Сокровищница" : room.name ? " · " + room.name : room.boss ? " · Босс" : "");
-    text(ctx, subtitle, 34, 37, room.zone ? "600 14px" : "600 12px", "#ffd092");
+    const subtitle = room.zone ? room.zone + " · " + room.name
+      : room.chest ? "Сокровищница" : room.name || (room.boss ? "Босс" : "");
+    if (subtitle) text(ctx, subtitle, 34, 37, room.zone ? "600 14px" : "600 12px", "#ffd092");
     ctx.fillStyle = "#f5eee5"; ctx.font = "34px Georgia"; ctx.textAlign = "left";
-    ctx.fillText(DWR.CONFIG.locations[R.location].name, 34, 76);
+    ctx.fillText(DWR.CONFIG.locations[R.location].name, 34, subtitle ? 76 : HEADER_CONTROL_Y + 11);
     const x0 = firstMapX(R.seq.length), y = HEADER_CONTROL_Y;
     for (const [i, roomId] of R.seq.entries()) {
       const x = x0 + i * MAP_STEP;
@@ -2853,9 +2850,10 @@ DWR.Run = (function () {
         ctx.globalAlpha = passed ? 0.75 : 1;
         ctx.drawImage(icon, x - 7, y - 7, 14, 14);
         ctx.restore();
-      } else {
-        text(ctx, passed ? "✓" : String(i + 1), x, y + 4, "600 11px",
-          active ? "#201713" : passed ? "#ffd092" : "#b0aaba", "center");
+      } else if (passed) {
+        text(ctx, "✓", x, y + 4, "600 12px", "#ffd092", "center");
+      } else if (active) {
+        text(ctx, "◆", x, y + 4, "12px", "#201713", "center");
       }
     }
   }
@@ -2965,21 +2963,14 @@ DWR.Run = (function () {
   }
 
   function drawMenu(ctx) {
-    if (!R.menu) return;
-    const retreat = R.menu === "retreat";
+    if (R.menu !== "retreat") return;
     ctx.fillStyle = "#090910bb"; ctx.fillRect(0, 0, CV().w, CV().h);
-    if (retreat) box(ctx, 376, 241, 528, 206, "#191a23", "#75604d", 14);
-    else box(ctx, 412, 274, 456, 172, "#191a23", "#75604d", 14);
+    box(ctx, 376, 241, 528, 206, "#191a23", "#75604d", 14);
     ctx.fillStyle = "#f5eee5"; ctx.font = "35px Georgia"; ctx.textAlign = "center";
-    ctx.fillText(retreat ? "Отступить?" : "Пауза", 640, retreat ? 299 : 334);
-    if (retreat) {
-      text(ctx, "Подобранная добыча сохранится", 640, 327, "15px", "#b0aaba", "center");
-      drawButton(ctx, RETREAT_CONFIRM.yes, "Отступить", true);
-      drawButton(ctx, RETREAT_CONFIRM.no, "Отмена");
-    } else {
-      drawButton(ctx, pauseContinueButton(), "Продолжить", true);
-      if (mayLeave()) drawButton(ctx, PAUSE_LEAVE, "Отступить");
-    }
+    ctx.fillText("Отступить?", 640, 299);
+    text(ctx, "Подобранная добыча сохранится", 640, 327, "15px", "#b0aaba", "center");
+    drawButton(ctx, RETREAT_CONFIRM.yes, "Отступить", true);
+    drawButton(ctx, RETREAT_CONFIRM.no, "Отмена");
   }
 
   function drawAimHint(ctx) {
