@@ -332,11 +332,14 @@ DWR.State = (function () {
     return !(data.treasuresOpened[id] ?? (id === "dungeon" && data.location1Done));
   }
   function treasureAvailable(id) {
-    return locationCleared(id) && (treasureUnopened(id) || runeManuscriptAvailable(id));
+    return locationCleared(id) && (treasureUnopened(id) || runeManuscriptAvailable(id) || lichDiaryAvailable(id));
   }
-  function openTreasure(id) {
+  function openTreasure(id, coins = 0) {
     if (!locationCleared(id) || !treasureUnopened(id)) return false;
     data.treasuresOpened[id] = true;
+    // Золото и руна сохраняются вместе с флагом сундука, даже при закрытии вкладки.
+    data.coins += coins;
+    data.raidStats.coins += coins;
     data.runes++;
     data.raidStats.runes++;
     save();

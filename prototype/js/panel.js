@@ -62,8 +62,9 @@ DWR.Panel = (function () {
   }
 
   function actionHint(skill, auto) {
-    if (!skill) return "Нажмите или перетащите навык";
-    if (skill.type === "auto") return "ПКМ — переключить авто";
+    if (!skill) return "Клавиша или ЛКМ · ПКМ для авто" +
+      (DWR.State.data.settings.skillHotkeys.some(key => key.code === "Escape") ? "" : " · Esc для паузы");
+    if (skill.type === "auto") return "Клавиша или щелчок · переключить авто";
     if (auto && skill.manualWhileAuto === false) return "ПКМ — отключить авто для ручного применения";
     const action = skill.type === "instant" ? "ЛКМ — применить" : "ЛКМ — прицел или перетаскивание";
     return skill.auto ? action + " · ПКМ — переключить авто" : action;

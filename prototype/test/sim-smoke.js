@@ -90,8 +90,13 @@ check("лечение открыто с начала, фаербол закры�
 warrior.hp -= 6;
 ranger.hp -= 2;
 S.tick(run, 0.05);
-check("лечение выбирает меньшее текущее HP и тратит ману",
-  ranger.hp === ranger.maxHp && warrior.hp === warrior.maxHp - 6 && priest.mana === priest.manaMax - heal.cost);
+check("автолечение не расходует ману при лёгких ранах", priest.mana === priest.manaMax && !priest.attackPose);
+warrior.hp = Math.floor(warrior.maxHp * 0.55);
+ranger.hp = Math.floor(ranger.maxHp * 0.7);
+const woundedHp = warrior.hp, archerHp = ranger.hp;
+S.tick(run, 0.05);
+check("автолечение выбирает меньшую долю ОЗ и тратит ману",
+  warrior.hp > woundedHp && ranger.hp === archerHp && priest.mana === priest.manaMax - heal.cost);
 check("лечение уходит на перезарядку", S.skillStatus(run, "heal").left === DWR.CONFIG.heroes.priest.healCD);
 check("руна открывает фаербол и ставит его в свободный слот", DWR.State.buyNode("fireball") &&
   DWR.State.data.runes === 0 && DWR.State.data.panel[3] === "fireball" && !DWR.State.nodeBuyable("fireball"));
@@ -121,7 +126,7 @@ S.tick(run, 0.05);
 check("при двух автонавыках сохраняется резерв одного лечения", !run.attacks.some(shot => shot.kind === "fire") &&
   balanced.mana >= heal.cost);
 balanced.mana++;
-run.heroes.warrior.hp--;
+run.heroes.warrior.hp -= 20;
 S.tick(run, 0.05);
 check("авто сначала лечит, если доступны оба заклинания", run.heroes.warrior.hp === run.heroes.warrior.maxHp &&
   balanced.mana === fireball.cost && !run.attacks.some(shot => shot.kind === "fire"));
@@ -552,7 +557,7 @@ S.setAuto(run, "multishot", false);
 archer.atkT = 100; archer.focus = 0;
 stepFor(run, 0.25);
 check("меткий выстрел сам по себе не даёт штрафа к восстановлению фокуса", near(archer.focus, 0.5));
-check("здоровье и базовый урон всей кузни увеличены на 20%", spec.hp === 1128 && near(spec.dmg, 21.6) &&
+check("в кузне Краг имеет 1128 ОЗ и 16 урона, рядовые орки сохраняют усиление", spec.hp === 1128 && near(spec.dmg, 16) &&
   DWR.CONFIG.enemies["orc-shield"].hp === 138 && near(DWR.CONFIG.enemies["orc-axe"].dmg, 19.2) &&
   near(DWR.CONFIG.enemies["orc-firebolt"].hp, 91.2));
 
@@ -995,7 +1000,7 @@ check("второй тир добавляет урон к исходным на�
 const masteryParty = S.createRun().heroes;
 check("кованые наконечники увеличивают базовый урон лучника в рейде", masteryParty.ranger.dmg === 30);
 check("ранги крепкого здоровья добавляются к запасу ОЗ всех героев в рейде",
-  masteryParty.warrior.maxHp === 315 && masteryParty.priest.maxHp === 164 && masteryParty.ranger.maxHp === 154);
+  masteryParty.warrior.maxHp === 354 && masteryParty.priest.maxHp === 192 && masteryParty.ranger.maxHp === 182);
 run = prepareForge(rangedRoom);
 run.equipped.add("fireball");
 run.equipped.add("preciseShot");
@@ -1161,8 +1166,8 @@ try {
 
   run = prepareForge(rift.rooms[1]);
   const fire = run.enemies[1], party = run.heroes;
-  check("Огненный элементаль начинает бой со 154 ОЗ и таймером первого ухода под землю в 3,4 секунды",
-    fire.hp === 154 && fire.maxHp === 154 && fire.rift.cooldowns.burrow === 3.4);
+  check("Огненный элементаль во второй комнате имеет 200 ОЗ и таймер первого ухода под землю в 3,4 секунды",
+    fire.hp === 200 && fire.maxHp === 200 && fire.rift.cooldowns.burrow === 3.4);
   fire.x = party.warrior.x + 106;
   party.priest.x = party.warrior.x - 100;
   forceRiftMove(run, fire, "fireball");
@@ -1245,7 +1250,7 @@ try {
   check("Во второй фазе один колосс, во время слияния он недоступен",
     fused.kind === "fused-colossus" && fused.rift.motion?.name === "merge" &&
     !S.targetable(fused) && earthBoss.merged && fireBoss.merged && !state.treasureAvailable("rift"));
-  check("Колосс двух стихий получает 1105 ОЗ и базовый урон 49,2", fused.maxHp === 1105 && near(fused.dmg, 49.2));
+  check("Колосс двух стихий получает 1640 ОЗ и базовый урон 49,2", fused.maxHp === 1640 && near(fused.dmg, 49.2));
   const mergeElapsed = fused.rift.motion.elapsed;
   check("Таймеры первого кола и плаща отсчитывают 3,2 и 10 секунд с начала слияния",
     near(fused.rift.cooldowns.spike, 3.2 - mergeElapsed) && near(fused.rift.cooldowns.cloak, 10 - mergeElapsed));
@@ -1480,8 +1485,8 @@ try {
   const [dragon] = run.enemies;
   const { warrior: dragonTank, ranger: archer, priest } = run.heroes;
   const { paw, breath, summon } = dragon.def.dragon;
-  check("У Чёрного дракона 1300 ОЗ, подготовка дыхания занимает 1,5 с",
-    dragon.hp === 1300 && dragon.maxHp === 1300 && breath.windup === 1.5 && breath.damageMul === 1.03);
+  check("У Чёрного дракона 2440 ОЗ, подготовка дыхания занимает 1,5 с",
+    dragon.hp === 2440 && dragon.maxHp === 2440 && breath.windup === 1.5 && breath.damageMul === 1.03);
   dragon.summonT = Infinity;
   const spawnX = DWR.CONFIG.canvas.w * dragon.def.city.spawnX;
   stepFor(run, 1.2);

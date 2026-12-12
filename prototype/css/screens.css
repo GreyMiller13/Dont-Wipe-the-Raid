@@ -143,6 +143,25 @@
   place-items: center;
   filter: drop-shadow(0 2px 2px #000b);
 }
+.scr-menu-trailer-icon::before, .scr-menu-trailer-icon::after {
+  content: "";
+  grid-area: 1 / 1;
+}
+.scr-menu-trailer-icon::before {
+  width: 23px;
+  height: 23px;
+  border: 2px solid #e8ba7a;
+  border-radius: 50%;
+  background: radial-gradient(#46311f, #191514);
+  box-shadow: inset 0 0 0 1px #845834, 0 0 0 1px #634323;
+}
+.scr-menu-trailer-icon::after {
+  width: 11px;
+  height: 14px;
+  margin-left: 3px;
+  background: linear-gradient(#fff0ba, #d3934b);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
 .scr-menu-stats-icon::before {
   content: "";
   width: 24px;
@@ -240,6 +259,28 @@
   transform: rotate(45deg);
 }
 .scr-dialog-close::after { transform: rotate(-45deg); }
+.scr-trailer {
+  width: min(1282px, 94vw, calc((94vh - 60px) * 16 / 9));
+  overflow: hidden;
+}
+.scr-trailer::backdrop { background: #02080de6; }
+.scr-trailer .scr-dialog-header {
+  padding: 10px 12px 10px 20px;
+  border-bottom: 1px solid #806342;
+}
+.scr-trailer .scr-h2 { font-size: 25px; color: var(--gold); }
+.scr-trailer-player { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.scr-trailer video { display: block; width: 100%; height: 100%; }
+.scr-trailer-error:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: #0c151c;
+}
+.scr-trailer-error p { margin: 0; }
 .scr-profile { width: min(475px, calc(100vw - 30px)); }
 .scr-profile section { margin-top: 21px; }
 .scr-profile section p { margin: 0 0 14px; color: #e0d4c6; font-size: 14px; line-height: 1.55; }
@@ -496,8 +537,8 @@
 .scr-status-info .scr-camp-runes b { color: #ddd3ff; }
 .scr-status-info img { width: 22px; image-rendering: pixelated; }
 .scr-raid-grid { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 16px; }
-.scr-carousel { min-width: 0; display: grid; }
 .scr-card-location {
+  min-width: 0;
   position: relative;
   display: flex;
   align-items: end;
@@ -509,42 +550,22 @@
   border-radius: 14px;
   background: #171b24;
 }
-.scr-carousel-art, .scr-card-location::after { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
-.scr-carousel-art { object-fit: cover; }
-.scr-art-enter { animation: scr-art-enter .25s ease-out; }
-@keyframes scr-art-enter { from { opacity: .4; } }
+.scr-location-art, .scr-card-location::after { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.scr-location-art { object-fit: cover; }
 .scr-card-location::after {
   content: "";
   background: linear-gradient(0deg, #111019 2%, #13121bc9 28%, transparent 72%),
     linear-gradient(90deg, #1110196b, transparent 54%);
 }
-.scr-carousel-info h3 { font-size: 50px; margin: 0; }
+.scr-location-info { max-width: 650px; text-shadow: 0 2px 6px #000; }
+.scr-location-info h3 { font-size: 48px; margin: 0; }
+.scr-location-info p { margin: 12px 0 24px; color: #f3ebdc; font-size: 20px; line-height: 1.45; text-wrap: pretty; }
+.scr-location-info .btn { min-width: 164px; min-height: 52px; font-size: 20px; }
+.scr-location-info .scr-raid-load-status { color: #ffb9ab; font-size: 16px; margin: 12px 0 0; }
 .scr-location-meta { color: var(--gold); font-size: 14px; font-weight: 650; }
-.scr-carousel-info .scr-location-meta { margin: 8px 0 16px; }
-.scr-location-cleared { color: #9dd6b0; }
-.scr-location-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
-.scr-location-buttons .btn { min-width: 132px; }
-.scr-carousel-arrow {
-  position: absolute;
-  top: 42%;
-  width: 47px;
-  min-height: 47px;
-  padding: 0;
-  border-color: #b08c65;
-  background: #14121ce8;
-  color: var(--gold);
-  border-radius: 9px;
-}
-.scr-carousel-arrow:disabled {
-  background: #17161de0;
-  border-color: #615967;
-  color: #88818e;
-}
-.scr-carousel-arrow span { width: 9px; height: 9px; border: solid currentColor; border-width: 2px 2px 0 0; }
-.scr-carousel-prev { left: 20px; }
-.scr-carousel-prev span { transform: translateX(2px) rotate(-135deg); }
-.scr-carousel-next { right: 20px; }
-.scr-carousel-next span { transform: translateX(-2px) rotate(45deg); }
+.scr-tactic { margin: 7px 0 18px; font-size: 16px; line-height: 1.4; color: #f3ebdc; }
+.scr-result-art .scr-tactic { margin: 9px 0 0; max-width: 1030px; }
+.scr-diary-link { position: absolute; top: 32px; left: 32px; }
 .scr-campsite, .scr-campsite-art, .scr-lich-diary-hotspot {
   position: absolute;
   inset: 0;
@@ -939,5 +960,4 @@
 .scr-stats-death { color: #ff948b; }
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none; }
-  .scr-art-enter { animation: none; }
 }

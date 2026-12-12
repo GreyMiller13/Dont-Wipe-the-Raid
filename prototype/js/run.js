@@ -18,7 +18,10 @@ DWR.Run = (function () {
   const HEADER_CONTROL_Y = BURGER.y + BURGER.h / 2;
   const MAP_STEP = 30;
   const firstMapX = roomCount => 1098 - (roomCount - 1) * MAP_STEP;
-  const PAUSE_CLOSE = { x: 490, y: 340, w: 300, h: 50 };
+  // Кнопка выхода и его подтверждение на разных сторонах, чтобы двойной щелчок не завершил рейд.
+  const PAUSE_CLOSE = { x: 444, y: 368, w: 188, h: 50 };
+  const PAUSE_LEAVE = { ...PAUSE_CLOSE, x: 648 };
+  const PAUSE_ONLY = { ...PAUSE_CLOSE, x: 490, w: 300 };
   const RETREAT_CONFIRM = {
     yes: { x: 444, y: 368, w: 188, h: 50 },
     no: { x: 648, y: 368, w: 188, h: 50 }
@@ -167,7 +170,7 @@ DWR.Run = (function () {
     const location = DWR.CONFIG.locations[id];
     if (treasureOnly) return [location.treasure];
     const seq = location.rooms.slice();
-    if (DWR.State.treasureUnopened(id) || DWR.State.runeManuscriptAvailable(id)) seq.push(location.treasure);
+    if (DWR.State.treasureUnopened(id) || DWR.State.treasureAvailable(id)) seq.push(location.treasure);
     return seq;
   }
 
@@ -187,7 +190,8 @@ DWR.Run = (function () {
     }
     const tempPanel = DWR.State.data.panel.map(id => id === "potion" && sim.potionsLeft === 0 ? null : id);
     const seq = throneOnly ? [DWR.CONFIG.locations[location].rooms.at(-1)] : roomSeq(location, treasureOnly);
-    const maxSpeed = !treasureOnly && DWR.State.locationCleared(location) ? 1 + sim.stats.battleSpeed : 1;
+    const bossSeen = DWR.State.locationCleared(location) || DWR.State.data.raidStats.locations[location]?.bossReached > 0;
+    const maxSpeed = !treasureOnly && bossSeen ? 1 + sim.stats.battleSpeed : 1;
     R = {
       sim,
       location, treasureOnly, throneOnly, seq, roomIdx: 0,
@@ -195,7 +199,7 @@ DWR.Run = (function () {
       phase: "fadein", phaseT: 0,          // fadein | room | fadeout | wipeDelay
       nextRoomReady: false,
       items: [], floaters: [], auras: [], explosions: [], beams: [], meleeImpacts: [], deaths: new Map(), landingLoot: new Set(),
-      runCoins: 0, runRunes: 0, baseEnemyLoot: 0, coinBonusCarry: 0, tempPanel,
+      runCoins: 0, runRunes: 0, chestCoins: 0, baseEnemyLoot: 0, coinBonusCarry: 0, tempPanel,
       chestOpened: false, chestRect: { x: 532, y: FLOOR - 132, w: 170, h: 132 },
       menu: null,                           // null | pause | retreat
       aim: null,                            // press задан, пока ЛКМ удерживается на пути от слота или зелья
@@ -319,7 +323,7 @@ DWR.Run = (function () {
       R.runCoins += R.sim.stats.raidVictoryCoins + victoryTrophies;
     }
     if (lichOutcome) DWR.State.finishLichRaid(lichOutcome, R.runCoins);
-    else DWR.State.finishRaid(reason === "explored" ? null : reason, R.runCoins);
+    else DWR.State.finishRaid(reason === "explored" ? null : reason, R.runCoins - R.chestCoins);
     const lichEscape = lichOutcome === "unknown";
     const currentCleared = !lichEscape && (curRoom().chest ? R.chestOpened : !DWR.Sim.inBattle(R.sim) && !hasEscapingBoss());
     const result = {
@@ -409,7 +413,8 @@ DWR.Run = (function () {
     for (const it of R.items) {
       if (it.grounded) continue;
       it.vy += 900 * dt;
-      it.x += it.vx * dt; it.y += it.vy * dt;
+      it.x = Math.max(26, Math.min(CV().w - 26, it.x + it.vx * dt));
+      it.y += it.vy * dt;
       const art = LOOT_ART[it.type];
       const groundY = lootFloorY(art) - (art.height ?? art.size) / 2;
       if (it.y >= groundY) { it.y = groundY; it.grounded = true; it.vx = 0; it.vy = 0; }
@@ -458,6 +463,14 @@ DWR.Run = (function () {
     }
     const wasInBattle = DWR.Sim.inBattle(sim);
     DWR.Sim.tick(sim, dt);
+    // После зачистки зала босса огонь и яды не должны добивать отряд в сокровищнице.
+    if (wasInBattle && curRoom().boss && !DWR.Sim.inBattle(sim)) {
+      for (const hero of Object.values(sim.heroes)) {
+        for (const key of hero.effects.keys()) {
+          if (key !== "frozen" && DWR.CONFIG.effects[key]?.tickSec) hero.effects.delete(key);
+        }
+      }
+    }
     if (sim.over === "wipe") DWR.State.markRaidWipe();
     recordEncounters();
     if (wasInBattle && !sim.over && !curRoom().boss && !DWR.Sim.inBattle(sim) && sim.stats.roomCoins > 0) {
@@ -539,7 +552,11 @@ DWR.Run = (function () {
       }
       else if (f.type === "sentinelArmorBroken") floater(f.x, FLOOR - f.caster.h * 0.65, "Броня пробита", "#a8dfff");
       else if (f.type === "fireImpact") R.explosions.push({ x: f.x, y: FLOOR + f.y, t: 0 });
-      else if (f.type === "meleeImpact") R.meleeImpacts.push({ ...f, t: 0, art: MELEE_ART[f.blocked ? "guard" : f.kind] });
+      else if (f.type === "meleeImpact") {
+        // Волна йети использует анимацию тяжёлого удара, включая кольцо на земле.
+        const kind = f.kind === "yetiSlam" ? "smash" : f.kind;
+        R.meleeImpacts.push({ ...f, kind, t: 0, art: f.blocked ? MELEE_ART.guard : MELEE_ART[kind] ?? MELEE_ART.enemy });
+      }
       else if (f.type === "necroticImpact") {
         R.auras.push({ x: f.x, y: FLOOR + f.y, t: 0.35, necrotic: true, color: CAST_ART[f.kind]?.[1] });
       }
@@ -630,11 +647,19 @@ DWR.Run = (function () {
 
   function collectHoveredLoot() {
     const p = !R.aim && worldPoint(DWR.Input.x, DWR.Input.y);
-    const coin = p && R.items.find(it => it.type === "coin" && it.grounded && nearLoot(p, it));
-    const item = !coin && p && R.items.find(it => it.type === "potion" && it.grounded && nearLoot(p, it));
+    // Быстрое движение мыши через кучку тоже должно подбирать всю сумму в радиусе.
+    const coins = p && R.items.filter(it => it.type === "coin" && it.grounded && nearLoot(p, it));
+    const item = !coins?.length && p && R.items.find(it => it.type === "potion" && it.grounded && nearLoot(p, it));
     if (!item) {
       R.potionHover = null;
-      if (coin) pickUp(coin);
+      if (coins?.length) {
+        const [first, ...rest] = coins;
+        for (const coin of rest) {
+          first.value += coin.value;
+          R.items.splice(R.items.indexOf(coin), 1);
+        }
+        pickUp(first);
+      }
       return;
     }
     // При заполненной панели зелье можно перетащить с пола прямо на героя.
@@ -702,6 +727,9 @@ DWR.Run = (function () {
     const allowed = enemy => !enemy.amuletWindow && (!warriorSkill || DWR.Sim.canWarriorTarget(R.sim, enemy)) &&
       (enemy.kind !== "lichAmulet" || R.aim?.id === "fireball" || R.aim?.id === "preciseShot");
     const underCursor = e => DWR.Sim.targetable(e) && isUnitTarget(p, e) && allowed(e);
+    // Скелеты перед обелиском перекрывают его центр. Нижняя часть остаётся для выбора скелетов.
+    const obelisk = R.sim.enemies.find(e => e.kind === "castleObelisk" && underCursor(e) && p.y < FLOOR - e.h * 0.42);
+    if (obelisk) return obelisk;
     let target = R.sim.enemies.find(e => e.kind === "lichAmulet" && underCursor(e)) ?? R.sim.enemies.find(underCursor);
     if (target?.def.dragon) {
       // Летящего перед боссом дракончика можно выбрать поверх его широкой области.
@@ -744,9 +772,7 @@ DWR.Run = (function () {
     if (!R || R.phase !== "room") return;
     if (R.menu) { menuClick(x, y); return; }
     if (inRect(x, y, BURGER)) {
-      R.menu = "pause";
-      cancelAim(x, y);
-      DWR.Audio.play("ui");
+      togglePause(x, y);
       return;
     }
     if (retreatTargetAt(x, y) && openRetreat(x, y)) return;
@@ -755,6 +781,9 @@ DWR.Run = (function () {
       if (speed <= R.maxSpeed && R.battleSpeed !== speed) {
         R.battleSpeed = speed;
         DWR.Audio.play("ui");
+      } else if (speed > R.maxSpeed) {
+        toast(speed > 1 + R.sim.stats.battleSpeed ? "Изучите «Скорость боя» в ветке «Рейд»"
+          : "Ускорение откроется в новом рейде после встречи с боссом");
       }
       return;
     }
@@ -763,6 +792,7 @@ DWR.Run = (function () {
       cancelAim(x, y);
       const id = R.tempPanel[i];
       if (DWR.CONFIG.skills[id]?.type === "instant") useInstantSkill(id);
+      else if (DWR.CONFIG.skills[id]?.type === "auto") toggleAuto(id);
       return;
     }
     if (R.aim) {
@@ -770,7 +800,7 @@ DWR.Run = (function () {
       if (target) finishAim(x, y, target);
       return;
     }
-    if (canAdvance() && nextTargetAt(x, y)) { goNextRoom(); return; }
+    if (nextTargetAt(x, y) && advance()) return;
     const p = worldPoint(x, y);
     if (p && curRoom().chest && !R.chestOpened && inRect(p.x, p.y, R.chestRect)) { openChest(); return; }
     const item = p && R.items.find(it => isStoryLoot(it) && it.grounded && nearLoot(p, it));
@@ -794,10 +824,17 @@ DWR.Run = (function () {
   function aimFromSlot(slot, x, y, press = null) {
     const id = R.tempPanel[slot];
     const skill = DWR.CONFIG.skills[id];
-    if (!skill || !["targeted", "ally", "ground", "potion"].includes(skill.type) ||
-        (skill.manualWhileAuto === false && R.sim.autoSkills.has(id)) ||
-        (skill.stock && !DWR.Sim.canThrowBomb(R.sim, id)) ||
-        (id === "potion" && R.sim.potionsLeft === 0)) return false;
+    if (!skill || !["targeted", "ally", "ground", "potion"].includes(skill.type)) return false;
+    if (skill.manualWhileAuto === false && R.sim.autoSkills.has(id)) {
+      toast("Для ручного применения отключите авто правой кнопкой мыши");
+      return false;
+    }
+    if (id === "potion" && !R.sim.potionsLeft) { toast("Зелья закончились"); return false; }
+    if (skill.stock && !DWR.Sim.canThrowBomb(R.sim, id)) {
+      const charges = id === "noiseBomb" ? R.sim.noiseBombsLeft : R.sim.bombsLeft;
+      toast(!charges ? "Бомбы этого типа закончились" : R.sim.heroes.ranger.alive ? "Лучник не может бросить бомбу" : "Лучник пал");
+      return false;
+    }
     R.aim = { kind: skill.type, id, slot, press };
     R.hoverTarget = R.potionHover = null;
     updateCursor(x, y);
@@ -807,6 +844,11 @@ DWR.Run = (function () {
   function onSkillKey(slot, x, y) {
     if (!R || R.phase !== "room" || R.menu || R.aim?.press) return false;
     const id = R.tempPanel[slot];
+    if (DWR.CONFIG.skills[id]?.type === "auto") {
+      cancelAim(x, y);
+      toggleAuto(id);
+      return true;
+    }
     if (DWR.CONFIG.skills[id]?.type !== "instant") return aimFromSlot(slot, x, y);
     cancelAim(x, y);
     useInstantSkill(id);
@@ -897,45 +939,65 @@ DWR.Run = (function () {
   function goNextRoom() {
     R.sim.attacks.length = 0;
     DWR.Audio.play("door");
-    // перед уходом: неподнятое остаётся лежать (пропадёт с комнатой)
+    // Учитываем забытые монеты только после загрузки следующей комнаты.
+    // Повторная попытка при ошибке сети не должна засчитывать их дважды.
+    const collect = () => {
+      if (R !== raid) return;
+      const missed = raid.items.filter(it => it.type === "coin").reduce((sum, item) => sum + item.value, 0);
+      raid.runCoins += raid.sim.stats.autoCoins ? missed : Math.floor(missed * 0.8);
+      raid.nextRoomReady = true;
+    };
     R.phase = "fadeout"; R.phaseT = 0;
     const raid = R, next = raid.seq[raid.roomIdx + 1];
     if (next !== undefined) {
-      DWR.Assets.preloadRoom(next).then(() => { raid.nextRoomReady = true; }, () => {
+      DWR.Assets.preloadRoom(next).then(collect, () => {
         if (R !== raid) return;
         R.phase = "room";
         toast("Комната не загрузилась. Нажмите «В бой» ещё раз");
         updateCursor(DWR.Input.x, DWR.Input.y);
       });
-    }
+    } else collect();
     updateCursor(DWR.Input.x, DWR.Input.y);
+  }
+
+  function advance() {
+    if (!R || R.menu || R.aim || !canAdvance()) return false;
+    goNextRoom();
+    return true;
   }
   function openChest() {
     if (chestLocked()) { toast("Сундук откроется после победы над боссом"); return; }
     if (R.chestOpened) return;
     const S = DWR.State;
     const manuscript = S.runeManuscriptAvailable(R.location);
-    const firstOpening = S.openTreasure(R.location);
-    if (!firstOpening && !manuscript) return;
+    // Если вкладку закрыли сразу после бегства Лича, дневник можно забрать из сокровищницы.
+    const diary = S.lichDiaryAvailable(R.location);
+    const coins = locationLoot()?.chest ?? DWR.CONFIG.loot.coinPerChest;
+    const firstOpening = S.openTreasure(R.location, coins);
+    if (!firstOpening && !manuscript && !diary) return;
     R.chestOpened = true;
     const x = R.chestRect.x + R.chestRect.w / 2;
     DWR.Audio.play("chest", x);
-    if (manuscript) {
-      R.items.push({ type: "rune-manuscript", x, y: R.chestRect.y + 44, vx: 260, vy: -235, grounded: false });
+    if (manuscript || diary) {
+      R.items.push({ type: diary ? "lich-book" : "rune-manuscript", x, y: R.chestRect.y + 44, vx: 260, vy: -235, grounded: false });
     }
     if (!firstOpening) return;
     R.runRunes++;
     R.runeDrop = { x, y: R.chestRect.y + 29, since: R.time };
     floater(x, R.chestRect.y - 4, "+1 руна навыка", "#ddd3ff");
-    const coins = locationLoot()?.chest ?? DWR.CONFIG.loot.coinPerChest;
-    for (let left = coins; left > 0; left -= 6) spawnItem("coin", x, Math.min(6, left));
+    R.chestCoins = coins;
+    R.runCoins += coins;
+    floater(x, R.chestRect.y + 38, "+" + coins + " монет", "#ffd07b");
   }
   function skillNotice(id) {
     const status = DWR.Sim.skillStatus(R.sim, id);
-    toast(status.frozen ? "Герой заморожен" : status.stunned ? "Герой оглушён"
+    const skill = DWR.CONFIG.skills[id], hero = R.sim.heroes[skill.owner];
+    toast(!hero.alive ? "Герой пал" : status.frozen ? "Герой заморожен" : status.stunned ? "Герой оглушён"
       : status.impaled ? "Герой на земляном колу"
-      : status.volley ? "Лучник завершает выстрел" : status.casting ? "Жрица уже произносит заклинание"
-      : status.left > 0 ? "Навык перезаряжается" : "Навык недоступен");
+      : status.volley ? "Лучник завершает выстрел" : status.casting ? "Герой завершает действие"
+      : status.left > 0 ? "Перезарядка · " + Math.ceil(status.left) + " с"
+      : hero[skill.res] < status.cost ? PARTY[skill.owner][0] + " · нужно " + status.cost + ", есть " + Math.floor(hero[skill.res])
+      : id === "taunt" ? "Нет новых целей для провокации" : "Навык недоступен");
   }
 
   function openRetreat(x, y) {
@@ -946,12 +1008,34 @@ DWR.Run = (function () {
     return true;
   }
 
+  function togglePause(x, y) {
+    if (!R || R.phase !== "room" || R.sim.over) return false;
+    R.menu = R.menu === "retreat" ? (R.retreatFromPause ? "pause" : null) : R.menu ? null : "pause";
+    R.retreatFromPause = false;
+    cancelAim(x, y);
+    updateCursor(x, y);
+    DWR.Audio.play("ui");
+    return true;
+  }
+
+  // Отступление через паузу позволяет завершить и бой, в котором отряду нечем нанести урон.
+  function mayLeave() {
+    return !R.treasureOnly && !curRoom().chest && !DWR.State.data.raidStats.active?.bossDefeated &&
+      !hasEscapingBoss() && !R.sim.lichEscaping;
+  }
+
   function menuClick(x, y) {
     if (R.menu === "retreat" && inRect(x, y, RETREAT_CONFIRM.yes)) {
       finalize("retreat");
-    } else if (inRect(x, y, R.menu === "retreat" ? RETREAT_CONFIRM.no : PAUSE_CLOSE)) {
-      R.menu = null;
+    } else if (R.menu === "pause" && mayLeave() && inRect(x, y, PAUSE_LEAVE)) {
+      R.menu = "retreat";
+      R.retreatFromPause = true;
+    } else if (inRect(x, y, R.menu === "retreat" ? RETREAT_CONFIRM.no : pauseContinueButton())) {
+      togglePause(x, y);
     }
+  }
+  function pauseContinueButton() {
+    return mayLeave() ? PAUSE_CLOSE : PAUSE_ONLY;
   }
   function toast(text) { R.notice = { text, until: R.time + 1.5 }; }
   const inRect = (x, y, r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -1054,12 +1138,38 @@ DWR.Run = (function () {
         : !battle && warrior.alive && warrior.returnToFormation ? "Отряд перестраивается"
         : !battle && R.sim.tornadoes.some(tornado => tornado.kind === "iceVortex") ? "Ледяной вихрь ещё действует"
         : R.sim.tornadoes.some(tornado => !tornado.caster.id) && !battle ? "Огненный вихрь ещё действует"
+        : R.sim.enemies.some(e => e.alive && e.kind === "castleObelisk") ? "Бейте обелиск навыками или уничтожайте стражу"
         : storyLoot ? LOOT_ART[storyLoot.type].prompt
-        : curRoom().chest ? (chestLocked() ? "Сундук заперт" : "Откройте сундук") : "Бой в комнате";
-      text(ctx, status, 1221, 593, "14px", "#b0aaba", "right");
+        : curRoom().chest ? (chestLocked() ? "Сундук заперт" : "Откройте сундук") : battle ? combatHint() : "Бой завершён";
+      if (!R.aim && !R.tempPanel[DWR.Panel.slotAt(R, DWR.Input.x, DWR.Input.y)]) {
+        text(ctx, status, 1221, 593, "14px", "#c5bfce", "right");
+      }
     }
     drawAimHint(ctx);
     drawMenu(ctx);
+  }
+
+  const interruptHints = new Set(["howl", "bloodlust", "dragonBreath", "swampVolley", "riftSpike", "silverSentinelBeam",
+    "yetiSlam", "iceBreath", "iceVortex", "bansheeScream", "lifeDrain"]);
+  function combatHint() {
+    const sim = R.sim;
+    const key = id => DWR.State.data.settings.skillHotkeys[R.tempPanel.indexOf(id)]?.label;
+    if (sim.enemies.some(e => e.alive && e.furnaceCast)) return "Бейте Крага, чтобы сорвать волну горна";
+    if (sim.enemies.some(e => e.alive && e.silverSentinel?.phase === "repair")) return "Ядро открыто · примените сильные атаки";
+    if (key("dispel") && DWR.Sim.skillStatus(sim, "dispel").ready) {
+      const target = sim.heroOrder.find(id => sim.heroes[id].alive &&
+        (sim.heroes[id].effects.has("frozen") || sim.heroes[id].effects.has("swampMark")));
+      if (target) return "Снимите эффект · " + key("dispel") + " и портрет героя «" + DWR.CONFIG.heroes[target].name + "»";
+    }
+    if (key("noiseBomb") && DWR.Sim.canThrowBomb(sim, "noiseBomb") && !sim.bombThrows.length &&
+        sim.enemies.some(e => e.alive && e.attack && !e.attack.hit && !e.def.interruptImmune &&
+          e.attack.windup - e.attack.t > DWR.CONFIG.skills.noiseBomb.flight &&
+          interruptHints.has(DWR.Sim.specialAttackKey(e)))) {
+      return "Прервите атаку · " + key("noiseBomb") + " и щелчок под врагом";
+    }
+    if (R.location === "dungeon" && !DWR.State.locationCleared("dungeon") && key("hunterMark") &&
+        DWR.Sim.skillStatus(sim, "hunterMark").ready) return "Метка охотника · нажмите " + key("hunterMark") + ", затем на врага";
+    return "Бой в комнате";
   }
 
   function drawFade(ctx) {
@@ -2671,7 +2781,7 @@ DWR.Run = (function () {
   function drawNextArrow(ctx) {
     drawRoomArrow(ctx, NEXT, nextTargetAt(DWR.Input.x, DWR.Input.y));
     const next = DWR.CONFIG.rooms[R.seq[R.roomIdx + 1]];
-    const label = next ? (next.enemies.length || next.chest ? "В бой" : "Войти") : "К итогам";
+    const label = next ? (next.chest ? "К сундуку" : next.boss ? "К боссу" : "В бой") : "К итогам";
     drawArrowLabel(ctx, NEXT_LABEL, label);
   }
 
@@ -2719,7 +2829,9 @@ DWR.Run = (function () {
   function drawHeader(ctx) {
     const room = curRoom();
     const number = R.throneOnly ? DWR.CONFIG.locations[R.location].rooms.length : R.roomIdx + 1;
-    const subtitle = room.zone ? room.zone + " · " + number + ". " + room.name : "DON’T WIPE THE RAID";
+    const subtitle = room.zone ? room.zone + " · " + number + ". " + room.name
+      : R.treasureOnly ? "Сокровищница" : "Комната " + number + " из " + R.seq.length +
+        (room.chest ? " · Сокровищница" : room.name ? " · " + room.name : room.boss ? " · Босс" : "");
     text(ctx, subtitle, 34, 37, room.zone ? "600 14px" : "600 12px", "#ffd092");
     ctx.fillStyle = "#f5eee5"; ctx.font = "34px Georgia"; ctx.textAlign = "left";
     ctx.fillText(DWR.CONFIG.locations[R.location].name, 34, 76);
@@ -2824,7 +2936,7 @@ DWR.Run = (function () {
     text(ctx, "Добыча за рейд", x + 9, lootY + 16, "600 13px", "#f5eee5");
     text(ctx, R.runCoins + " монет", x + 9, lootY + 33, "600 14px", "#ffd092");
     text(ctx, "Руны " + R.runRunes, x + w - 9, lootY + 33, "600 13px", "#ddd3ff", "right");
-    text(ctx, "Наведите курсор, чтобы подобрать", x + 9, lootY + 48, "11px", "#b0aaba");
+    text(ctx, R.sim.stats.autoCoins ? "Монеты собираются автоматически" : "Курсором — всё, при переходе — 80%", x + 9, lootY + 48, "11px", "#c9c4d2");
   }
 
   function drawSpeed(ctx) {
@@ -2856,15 +2968,17 @@ DWR.Run = (function () {
     if (!R.menu) return;
     const retreat = R.menu === "retreat";
     ctx.fillStyle = "#090910bb"; ctx.fillRect(0, 0, CV().w, CV().h);
-    box(ctx, 410, retreat ? 241 : 278, 460, retreat ? 206 : 140, "#191a23", "#45404c", 14);
+    if (retreat) box(ctx, 376, 241, 528, 206, "#191a23", "#75604d", 14);
+    else box(ctx, 412, 274, 456, 172, "#191a23", "#75604d", 14);
     ctx.fillStyle = "#f5eee5"; ctx.font = "35px Georgia"; ctx.textAlign = "center";
-    ctx.fillText(retreat ? "Отступить?" : "Пауза", 640, retreat ? 299 : 324);
+    ctx.fillText(retreat ? "Отступить?" : "Пауза", 640, retreat ? 299 : 334);
     if (retreat) {
       text(ctx, "Подобранная добыча сохранится", 640, 327, "15px", "#b0aaba", "center");
       drawButton(ctx, RETREAT_CONFIRM.yes, "Отступить", true);
       drawButton(ctx, RETREAT_CONFIRM.no, "Отмена");
     } else {
-      drawButton(ctx, PAUSE_CLOSE, "Продолжить", true);
+      drawButton(ctx, pauseContinueButton(), "Продолжить", true);
+      if (mayLeave()) drawButton(ctx, PAUSE_LEAVE, "Отступить");
     }
   }
 
@@ -2880,7 +2994,9 @@ DWR.Run = (function () {
     if (!label) return;
     const center = BOARD.x + BOARD.w / 2;
     const top = BOARD.y + 14;
-    box(ctx, center - 175, top, 350, 32, "#1a1923", "#8a7060");
+    ctx.font = "600 14px Segoe UI";
+    const width = Math.max(300, ctx.measureText(label).width + 36);
+    box(ctx, center - width / 2, top, width, 32, "#1a1923", "#8a7060");
     text(ctx, label, center, top + 21, "600 14px", "#ffd092", "center");
   }
 
@@ -2915,7 +3031,7 @@ DWR.Run = (function () {
   }
 
   return {
-    start, frame, canReplayThrone,
+    start, frame, canReplayThrone, togglePause, advance,
     get state() { return R; },
     onMouseMove, onDown, onUp, onClick, onContextMenu, onSkillKey, openRetreat, cancelAim, dropTargetAt,
     _frameCtx: null

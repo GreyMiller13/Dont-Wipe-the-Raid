@@ -18,6 +18,7 @@ DWR.LichCastle = (() => {
     castleObelisk: {
       name: "Некро-обелиск", hp: 700, dmg: 0, interval: 1, sizeMul: 1.38, spawnX: 0.80,
       stationary: true, autoAttackImmune: true,
+      guardLoss: { reserve: 10, fraction: 0.04 },
       summon: { initial: 0.4, seconds: 1, repeatSeconds: 1, cooldown: 2.6, maxActive: 6,
         minions: ["skeletonW", "skeletonA"], multiplier: 1.25, spawnAtFront: true },
       fall: { duration: 0.95 }
@@ -45,15 +46,15 @@ DWR.LichCastle = (() => {
       raise: { seconds: 1.9, maxCasts: 3, targets: ["skeletonW", "skeletonA", "plagueZombie", "castleBanshee"] }
     },
     castleLich: {
-      name: "Лич", hp: 2900, dmg: 56, interval: 3.1, sizeMul: 1.86, boss: true,
+      name: "Лич", hp: 5690, dmg: 145, interval: 3.1, sizeMul: 1.86, boss: true,
       ranged: true, spawnX: 0.75, motion: ["lich"], attack: { windup: 1.08, recovery: 0.46, beam: true },
       escape: { duration: 1.8, tint: "#cfb3ff" },
       summon: { initial: 4, seconds: 1.45, repeatSeconds: 1.45, cooldown: 15, maxActive: 3,
         minions: ["skeletonW", "skeletonA", "skeletonM"], multiplier: 1.55, spawnAtFront: true },
       finalDuel: {
         secondPhase: 0.5, exposeAt: 0.1, recoverTo: 0.25, window: 10,
-        drain: { initial: 9, cooldown: 15, windup: 1.4, interval: 1, pulses: 3, damage: 32 },
-        volley: { afterSummon: 4, windup: 2.4, recovery: 0.55, flight: 0.5, damage: 52, perSummon: 0.65, maxBonus: 1.8 }
+        drain: { initial: 9, cooldown: 15, windup: 1.4, interval: 1, pulses: 3, damage: 82 },
+        volley: { afterSummon: 4, windup: 2.4, recovery: 0.55, flight: 0.5, damage: 96, perSummon: 0.65, maxBonus: 1.8 }
       }
     },
     lichAmulet: {
@@ -64,20 +65,20 @@ DWR.LichCastle = (() => {
   const gate = "Ворота и парадный двор", crypt = "Родовая усыпальница";
   const residence = "Жилое крыло", throne = "Тронное крыло";
   const rooms = [
-    { zone: gate, name: "Надвратный проезд", tier: 4, enemies: ["skeletonW", "skeletonW", "skeletonA", "skeletonM"] },
-    { zone: gate, name: "Двор с фонтаном", tier: 1, enemies: ["plagueZombie", "skeletonA"] },
-    { zone: gate, name: "Каретная галерея", tier: 2, enemies: ["skeletonW", "plagueZombie", "skeletonM"] },
-    { zone: crypt, name: "Лестница предков", tier: 4, enemies: ["skeletonW", "skeletonW", "skeletonM", "skeletonA", "skeletonA"] },
-    { zone: crypt, name: "Зал саркофагов", tier: 0, enemies: ["castleObelisk"] },
-    { zone: crypt, name: "Костница", tier: 1, enemies: ["castleObelisk", "skeletonM"] },
-    { zone: crypt, name: "Нижняя часовня", tier: 2, enemies: ["castleBanshee", "skeletonW", "skeletonM"] },
-    { zone: residence, name: "Портретная галерея", tier: 2, enemies: ["castleBanshee", "skeletonW", "castleBanshee", "skeletonA"] },
-    { zone: residence, name: "Пиршественный зал", tier: 1, enemyXTo: 0.85, enemies: ["plagueZombie", "plagueZombie"] },
-    { zone: residence, name: "Малая молельня", tier: 1, enemies: ["skeletonW", "castleBanshee", "lichPriest"] },
-    { zone: residence, name: "Зимний сад", tier: 2, enemyXTo: 0.92, enemies: ["plagueZombie", "plagueZombie", "castleBanshee"] },
-    { zone: throne, name: "Зал присяг", tier: 5, enemies: ["skeletonW", "skeletonM", "skeletonA", "lichPriest"] },
-    { zone: throne, name: "Галерея короны", tier: 2, enemies: ["castleBanshee", "castleObelisk"] },
-    { zone: throne, name: "Предтронный зал", tier: 5, enemies: ["plagueZombie", "castleBanshee", "lichPriest"] },
+    { zone: gate, name: "Надвратный проезд", tier: 5, enemies: ["skeletonW", "skeletonW", "skeletonA", "skeletonM"] },
+    { zone: gate, name: "Двор с фонтаном", tier: 2, enemies: ["plagueZombie", "skeletonA"] },
+    { zone: gate, name: "Каретная галерея", tier: 3, enemies: ["skeletonW", "plagueZombie", "skeletonM"] },
+    { zone: crypt, name: "Лестница предков", tier: 5, enemies: ["skeletonW", "skeletonW", "skeletonM", "skeletonA", "skeletonA"] },
+    { zone: crypt, name: "Зал саркофагов", tier: 1, enemies: ["castleObelisk"] },
+    { zone: crypt, name: "Костница", tier: 2, enemies: ["castleObelisk", "skeletonM"] },
+    { zone: crypt, name: "Нижняя часовня", tier: 3, enemies: ["castleBanshee", "skeletonW", "skeletonM"] },
+    { zone: residence, name: "Портретная галерея", tier: 4, enemies: ["castleBanshee", "skeletonW", "castleBanshee", "skeletonA"] },
+    { zone: residence, name: "Пиршественный зал", tier: 3, enemyXTo: 0.85, enemies: ["plagueZombie", "plagueZombie"] },
+    { zone: residence, name: "Малая молельня", tier: 3, enemies: ["skeletonW", "castleBanshee", "lichPriest"] },
+    { zone: residence, name: "Зимний сад", tier: 4, enemyXTo: 0.92, enemies: ["plagueZombie", "plagueZombie", "castleBanshee"] },
+    { zone: throne, name: "Зал присяг", tier: 7, enemies: ["skeletonW", "skeletonM", "skeletonA", "lichPriest"] },
+    { zone: throne, name: "Галерея короны", tier: 4, enemies: ["castleBanshee", "castleObelisk"] },
+    { zone: throne, name: "Предтронный зал", tier: 6, enemies: ["plagueZombie", "castleBanshee", "lichPriest"] },
     { zone: throne, name: "Тронный зал", boss: true, enemies: ["castleLich"] }
   ].map((room, i) => ({
     ...room, id: 102 + i, art: "lich-castle-" + String(i + 1).padStart(2, "0"), floorY: 550, contactShadows: true

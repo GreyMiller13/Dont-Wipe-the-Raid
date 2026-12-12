@@ -28,6 +28,14 @@ window.DWR = window.DWR || {};
   };
   DWR.currentScreen = () => current;
 
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.repeat || document.querySelector("dialog[open]")) return;
+    if (current !== "upgrade" && current !== "panel") return;
+    const from = current;
+    DWR.showScreen("location");
+    document.getElementById("scr-btn-" + from)?.focus();
+  });
+
   DWR.startRun = async function (location = "dungeon", treasureOnly = false, throneOnly = false) {
     const config = DWR.CONFIG.locations[location];
     if (pendingRun || !config?.rooms.length || !DWR.State.locationUnlocked(location)) return;
@@ -65,14 +73,17 @@ window.DWR = window.DWR || {};
   addEventListener("pagehide", saveBeforeLeaving);
   document.addEventListener("visibilitychange", () => {
     lastTs = 0;
-    if (document.hidden) saveBeforeLeaving();
+    if (document.hidden) {
+      if (current === "game" && !DWR.Run.state?.menu) DWR.Run.togglePause(-1, -1);
+      saveBeforeLeaving();
+    }
   });
 
   // Игровой цикл
   function loop(ts) {
     const elapsed = lastTs ? (ts - lastTs) / 1000 : 0;
     lastTs = ts;
-    if (current === "game" && DWR.Run && DWR.Run.frame) DWR.Run.frame(Math.min(0.05, elapsed), elapsed);
+    if (!document.hidden && current === "game" && DWR.Run && DWR.Run.frame) DWR.Run.frame(Math.min(0.05, elapsed), elapsed);
     requestAnimationFrame(loop);
   }
 

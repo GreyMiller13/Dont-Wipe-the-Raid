@@ -39,13 +39,14 @@ DWR.Sim = (function () {
   // --- Создание забега: герои с статами из купленных узлов; ресурсы с нуля ---
   function createRun() {
     const st = DWR.State.stats();
+    const hpUpgrades = { warrior: st.wHp, priest: st.pHp, ranger: st.rHp };
     const cfg = C();
     const equipped = new Set(DWR.State.data.panel.filter(id => id && DWR.State.hasSkill(id)));
     const autoSkills = new Set([...equipped].filter(DWR.State.autoEnabled));
     const heroes = {};
     for (const id of cfg.heroOrder) {
       const h = cfg.heroes[id];
-      const maxHp = h.hp + ({ warrior: st.wHp, priest: st.pHp, ranger: st.rHp }[id] || 0);
+      const maxHp = h.hp + (hpUpgrades[id] || 0);
       const manaMax = id === "priest" ? cfg.resources.mana.max + st.manaPool : 0;
       heroes[id] = {
         id, kind: id, x: h.x * cfg.canvas.w, facing: 1, h: HERO_H,
@@ -117,7 +118,10 @@ DWR.Sim = (function () {
       let target = null;
       for (const id of run.heroOrder) {
         const hero = run.heroes[id];
-        if (hero.alive && hero.hp < hero.maxHp && (!target || hero.hp < target.hp)) target = hero;
+        // Мелкие тики стужи не должны забирать лечение у раненого воина.
+        if (!hero.alive || hero.hp >= hero.maxHp) continue;
+        if (hero.hp > hero.maxHp * 0.65 && hero.maxHp - hero.hp < priest.heal * 0.6) continue;
+        if (!target || hero.hp / hero.maxHp < target.hp / target.maxHp) target = hero;
       }
       if (target && useHeal(run, target.id)) return;
     }
@@ -220,7 +224,7 @@ DWR.Sim = (function () {
     return tankBlocks ? warrior : rear;
   }
 
-  const canTaunt = enemy => enemy.alive && !enemy.def.stationary && !enemy.escape && !enemy.silverSentinel;
+  const canTaunt = enemy => enemy.alive && !enemy.taunted && !enemy.def.stationary && !enemy.escape && !enemy.silverSentinel;
 
   function tauntTarget(run, enemy) {
     const warrior = run.heroes.warrior;
@@ -579,12 +583,24 @@ DWR.Sim = (function () {
         }
         run.events.push({ type: "kill", unit: e, boss: e.boss && !e.def.fusionPart });
         if (!e.def.noLoot) grantDefeatResources(run);
+        // Если дальнобойные герои пали, оставшийся в живых воин всё ещё может
+        // разрушить обелиск, уничтожая его стражу. Обычные удары по камню не работают.
+        if (e.summonedBy) {
+          const obelisk = run.enemies.find(unit => unit.uid === e.summonedBy && unit.alive && unit.def.guardLoss);
+          if (obelisk) {
+            const loss = obelisk.def.guardLoss;
+            obelisk.guardsLost = (obelisk.guardsLost ?? 0) + 1;
+            if (obelisk.guardsLost > loss.reserve)
+              hitEnemy(run, obelisk, obelisk.maxHp * loss.fraction, false, caster, "guardLoss");
+          }
+        }
       }
       return true;
     }
     const regen = e.def.regen;
-    if (regen && e.hp <= e.maxHp * regen.threshold && !e.effects.has(regen.status)) {
-      applyStatus(e, regen.status, Infinity);
+    if (regen && !e.regenUsed && e.hp <= e.maxHp * regen.threshold) {
+      e.regenUsed = true;
+      applyStatus(e, regen.status, regen.duration);
       e.regenT = regen.interval;
       run.fx.push({ type: "status", unit: e, id: regen.status });
     }
@@ -2001,6 +2017,7 @@ DWR.Sim = (function () {
     } else {
       amount = restoreHealth(run, unit, unit.maxHp * caster.def.support.healFraction);
       if (!amount) return;
+      unit.repairs = (unit.repairs ?? 0) + 1;
     }
     run.fx.push({ type: ancientMove, caster, unit, x: unit.x, y: torsoY(unit), amount });
   }
@@ -2025,6 +2042,7 @@ DWR.Sim = (function () {
           ally.alive && ally.attack?.ancientMove === ability && !ally.attack.hit && ally.attack.lockedTarget === unit);
         move = "sealHeal";
         aimed = run.sealHealT <= 1e-9 ? nearestEnemy(run, enemy.x, unit =>
+          (unit.repairs ?? 0) < support.maxRepairs &&
           unit.hp <= unit.maxHp * support.healAt && canSupport(unit, "sealHeal")) : null;
         if (!aimed && enemy.ancientT <= 1e-9) {
           move = "sealEmpower";
@@ -2206,7 +2224,7 @@ DWR.Sim = (function () {
       const buffing = !!buff && e.buffT <= 0 && buffAllies(run, buff).length > 0;
       const howling = !!howl && e.howlT <= 0;
       const freezing = !!freeze && e.freezeT <= 0;
-      const guarding = !!guard && e.guardT <= 0;
+      const guarding = !!guard && e.guardT <= 0 && (e.guardsRaised ?? 0) < (guard.maxCasts ?? Infinity);
       const stunning = !!stunStrike && e.stunStrikeT <= 0 && !e.furnaceCast;
       const castingTornado = !!tornado && !buffing && e.tornadoT <= 0;
       const move = howling ? howl : freezing ? freeze : buffing ? buff : heavy ? smash
@@ -2278,6 +2296,7 @@ DWR.Sim = (function () {
     if (attack.guarding) {
       e.guardT = guard.cooldown;
       if (guard.armor) {
+        e.guardsRaised = (e.guardsRaised ?? 0) + 1;
         e.armor = e.maxArmor;
         e.attack = null;
       } else grantStatus(run, e, guard.status);
@@ -2365,8 +2384,8 @@ DWR.Sim = (function () {
     for (const enemy of run.enemies) {
       if (enemy.amuletWindow > 0) tickAmuletWindow(run, enemy, dt);
       if (enemy.rift) tickRiftStone(run, enemy, dt);
-      tickStatuses(enemy, dt);
       tickRegeneration(run, enemy, dt);
+      tickStatuses(enemy, dt);
       tickEscape(run, enemy, dt);
       if (enemy.deathBurst) tickDeathBurst(run, enemy, dt);
       if (enemy.alive && enemy.def.plagueAura && !run.over) tickPlagueAura(run, enemy, dt);
@@ -2773,10 +2792,15 @@ DWR.Sim = (function () {
     const ranger = run.heroes.ranger;
     if (skillId === "bomb") x = activeShield(run, ranger.x)?.x ?? x;
     run[bombChargeKey(skillId)]--;
-    if (!ranger.attackPose) startAttackPose(ranger, 0.38, 0, "bomb");
+    const direction = castDirection(ranger, x);
+    // Бросок не должен разворачивать лучника посреди выстрела.
+    if (!ranger.attackPose) {
+      ranger.facing = direction;
+      startAttackPose(ranger, 0.38, 0, "bomb");
+    }
     soundCue(run, "bombThrow", ranger.x);
     const damage = spec.dmg ? attackDamage(ranger, skillAmount(run, skillId)) : 0;
-    run.bombThrows.push({ id: skillId, caster: ranger, origin: ranger.x + 30, y: torsoY(ranger), x, t: 0,
+    run.bombThrows.push({ id: skillId, caster: ranger, origin: ranger.x + direction * 30, y: torsoY(ranger), x, t: 0,
       flight: spec.flight, radius: bombRadius(run, skillId), damage, stun: (spec.stun || 0) + (run.stats.noiseBombStun || 0) });
     return true;
   }

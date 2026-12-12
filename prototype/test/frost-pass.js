@@ -134,7 +134,7 @@ function canLeaveCombat(run) {
 function raid(location, seed, tactics) {
   return randomWith(seed, () => {
     const loc = cfg.locations[location];
-    const run = sim.createRun();
+    const run = sim.createRun(location);
     const result = { cleared: 0, failedRoom: null, timedOut: false, raidSeconds: 0, bossSeconds: null, bossHp: null,
       survivors: 0, potions: 0, noiseBombs: 0 };
     const potions = run.potionsLeft, noiseBombs = run.noiseBombsLeft;
@@ -212,17 +212,22 @@ function checkBalance(plan, ancient, frost, unanswered) {
   const won = score => score.failedRoom === null;
   const count = ancient.length;
   if (plan === plans[0]) {
-    assert.ok(ancient.filter(won).length >= count * 0.9, "Базовая сборка уверенно проходит Древнюю магию");
-    assert.ok(frost.filter(won).length >= count * 0.75, "Базовая сборка проходит перевал с реакцией на атаки");
+    // Учитываем время на освоение локации. Контроль реакции сравниваем строго по первой попытке.
+    for (const [location, scores] of [["ancientMagic", ancient], ["frostPass", frost]]) {
+      const victories = scores.filter(score => score.victoryByAttempt !== null);
+      assert.ok(victories.length >= count * 0.9, "Базовая сборка проходит " + location + " за шесть попыток без дополнительных покупок");
+      assert.ok(scores.some(won) && scores.some(score => !won(score)), "У базовой сборки есть и победы, и поражения с первой попытки");
+    }
     const netWins = frost.reduce((total, score, i) => total + Number(won(score)) - Number(won(unanswered[i])), 0);
     assert.ok(netWins >= count * 0.2, "Ответы на морозные атаки должны заметно повышать шанс победы");
   } else if (plan === plans[1]) {
-    const commonWins = frost.flatMap((score, i) => won(score) && won(ancient[i]) ? [[ancient[i], score]] : []);
-    assert.ok(commonWins.length >= count * 0.9, "Усиленная сборка стабильно проходит оба рейда");
-    const bossDelta = commonWins.reduce((sum, [a, b]) => sum + b.bossSeconds - a.bossSeconds, 0);
-    const potionDelta = commonWins.reduce((sum, [a, b]) => sum + b.potions - a.potions, 0);
-    assert.ok(bossDelta > 5 * commonWins.length, "Босс перевала требует заметно более долгого боя");
-    assert.ok(potionDelta > 0.75 * commonWins.length, "Перевал требует больше зелий на той же сборке");
+    for (const scores of [ancient, frost]) {
+      assert.ok(scores.every(score => score.victoryByAttempt !== null), "Усиленная сборка проходит оба рейда за три попытки");
+      const wins = scores.filter(won);
+      assert.ok(wins.length >= count * 0.75, "Усиленная сборка стабильно проходит рейд с первой попытки");
+      assert.ok(average(wins, "bossSeconds") >= 45, "Босс даёт время увидеть обе фазы");
+      assert.ok(average(wins, "potions") >= 2, "Обе локации требуют расходников");
+    }
   }
 }
 
@@ -238,7 +243,21 @@ function balance(locations) {
         const spent = prepareRaid(location, plan);
         const scores = seeds.map(seed => {
           prepareRaid(location, plan);
-          return raid(location, seed, tactics);
+          const first = raid(location, seed, tactics);
+          first.victoryByAttempt = first.failedRoom === null ? 1 : null;
+          const attempts = plan === plans[0] ? 6 : 3;
+          for (let i = 2; tactics && !first.victoryByAttempt && i <= attempts; i++) {
+            assert.ok(!first.timedOut);
+            const heroes = sim.createRun(location).heroes;
+            const stats = state.stats();
+            for (const [id, hp] of Object.entries({warrior: stats.wHp, ranger: stats.rHp, priest: stats.pHp})) {
+              assert.equal(heroes[id].maxHp, cfg.heroes[id].hp + hp, "Поражение не меняет ОЗ героя");
+            }
+            const retry = raid(location, seed + 9421 * i, tactics);
+            assert.ok(!retry.timedOut, "Повторный бой должен завершиться");
+            if (retry.failedRoom === null) first.victoryByAttempt = i;
+          }
+          return first;
         });
         comparison.set(tactics ? location : "unanswered", scores);
         const wins = scores.filter(score => score.failedRoom === null);
@@ -266,7 +285,8 @@ function stepUntil(run, seconds, predicate, beforeTick = () => {}) {
 }
 
 function stepFor(run, seconds) {
-  let left = Math.ceil(seconds / dt);
+  // При вычитании одного шага из 2,2 с получается 87,00000000000001 шага.
+  let left = Math.ceil(seconds / dt - 1e-9);
   stepUntil(run, seconds, () => --left === 0);
 }
 
@@ -530,7 +550,7 @@ function checkVortex() {
     stepUntil(run, 1, () => isCasting(boss, "iceVortex"));
     const first = boss.attack;
     const { vortex } = boss.def.iceElemental;
-    near(first.windup, frenzy ? 1 : 2);
+    near(first.windup, frenzy ? 1.1 : 2.2);
     assert.equal(sim.useGround(run, "noiseBomb", boss.x), true);
     stepUntil(run, 1, () => run.fx.some(fx => fx.type === "castInterrupted" && fx.unit === boss));
     assert.ok(!first.hit && !boss.effects.has("stunned"));

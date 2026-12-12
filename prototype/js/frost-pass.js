@@ -23,29 +23,29 @@ DWR.FrostPass = {
       attack: { windup: 0.75, recovery: 0.47, impact: "smash", stunChance: 0.45, stun: 0.95 },
       yetiRoar: { initial: 7.8, cooldown: 21, windup: 1.3, recovery: 0.75, stun: 3 },
       yetiSlam: { initial: 15.5, cooldown: 21, windup: 1.85, recovery: 0.78, stun: 3, speed: 740, contactReach: 32, dmgMul: 0.78 } },
-    iceElemental: { name: "Ледяной элементаль", hp: 2200, armor: 1250, dmg: 50, interval: 3.8,
+    iceElemental: { name: "Ледяной элементаль", hp: 2430, armor: 1250, dmg: 50, interval: 3.8,
       sizeMul: 286 / 210, boss: true, speed: 100, stopRange: 150, spawnX: 0.75, fireDamageMultiplier: 0.65,
       fall: { duration: 1.13, land: 0.72 }, attack: { windup: 0.98, recovery: 0.54, impact: "smash" },
       iceElemental: {
-        frenzy: { speedMul: 1.9, interval: 1.375, damageMul: 0.55, fireDamageMultiplier: 1.15,
+        frenzy: { speedMul: 1.9, interval: 1.375, damageMul: 0.50, fireDamageMultiplier: 1.15,
           attack: { windup: 0.36, recovery: 0.28, impact: "enemy" } },
-        vortex: { initial: 5.2, cooldown: 13.5, windup: 2.0, recovery: 0.56, radius: 45, seconds: 2.5,
+        vortex: { initial: 5.2, cooldown: 13.5, windup: 2.2, recovery: 0.56, radius: 45, seconds: 2.5,
           speed: 430, dmgMul: 0.78 },
-        breath: { initial: 4.8, cooldown: 13, windup: 1.55, recovery: 0.95, active: 0.75, expand: 0.25,
+        breath: { initial: 4.8, cooldown: 13, windup: 1.8, recovery: 0.95, active: 0.75, expand: 0.25,
           reach: 500, damageMul: 0.74, frostbiteChance: 1, freezeChance: 0.5, freezeDuration: 3 }
       } }
   },
   rooms: [
-    { name: "Хвойная опушка", art: "frost-pass-01", floorY: 386, tier: 0, coldDps: 0.55, enemies: ["whiteWolf", "whiteWolf"] },
-    { name: "Первый иней", art: "frost-pass-02", floorY: 380, tier: 1, coldDps: 0.75, enemies: ["whiteWolf", "iceSpirit"] },
-    { name: "Заснеженный ельник", art: "frost-pass-03", floorY: 392, tier: 1, coldDps: 0.99, enemies: ["whiteWolf", "iceSpirit", "whiteWolf"] },
-    { name: "Ветровой уступ", art: "frost-pass-04", floorY: 374, tier: 1, coldDps: 1.23, enemies: ["snowYeti", "whiteWolf"] },
-    { name: "Пасть ледника", art: "frost-pass-05", floorY: 392, tier: 2, coldDps: 1.43, enemies: ["whiteWolf", "iceSpirit", "whiteWolf"] },
-    { name: "Зал сосулек", art: "frost-pass-06", floorY: 382, tier: 2, coldDps: 1.65, enemies: ["iceSpirit", "snowYeti"] },
-    { name: "Ледяной разлом", art: "frost-pass-07", floorY: 398, tier: 3, coldDps: 1.88, enemies: ["whiteWolf", "iceSpirit", "iceSpirit"] },
+    { name: "Хвойная опушка", art: "frost-pass-01", floorY: 386, tier: 1, coldDps: 0.55, enemies: ["whiteWolf", "whiteWolf"] },
+    { name: "Первый иней", art: "frost-pass-02", floorY: 380, tier: 2, coldDps: 0.75, enemies: ["whiteWolf", "iceSpirit"] },
+    { name: "Заснеженный ельник", art: "frost-pass-03", floorY: 392, tier: 2, coldDps: 0.99, enemies: ["whiteWolf", "iceSpirit", "whiteWolf"] },
+    { name: "Ветровой уступ", art: "frost-pass-04", floorY: 374, tier: 2, coldDps: 1.23, enemies: ["snowYeti", "whiteWolf"] },
+    { name: "Пасть ледника", art: "frost-pass-05", floorY: 392, tier: 3, coldDps: 1.43, enemies: ["whiteWolf", "iceSpirit", "whiteWolf"] },
+    { name: "Зал сосулек", art: "frost-pass-06", floorY: 382, tier: 3, coldDps: 1.65, enemies: ["iceSpirit", "snowYeti"] },
+    { name: "Ледяной разлом", art: "frost-pass-07", floorY: 398, tier: 4, coldDps: 1.88, enemies: ["whiteWolf", "iceSpirit", "iceSpirit"] },
     { name: "Голубой грот", art: "frost-pass-08", floorY: 386, tier: 3, coldDps: 2.12, enemies: ["snowYeti", "whiteWolf", "iceSpirit"] },
     { name: "Верхний перевал", art: "frost-pass-09", floorY: 390, tier: 4, coldDps: 2.46, enemies: ["snowYeti", "whiteWolf", "iceSpirit"] },
-    { name: "Арена Ледяного элементаля", art: "frost-pass-10", floorY: 384, coldDps: 2.72, boss: true, enemies: ["iceElemental"] },
+    { name: "Арена Ледяного элементаля", art: "frost-pass-10", floorY: 384, coldDps: 2.55, boss: true, enemies: ["iceElemental"] },
     { name: "Дорога к замку Лича", art: "frost-pass-11", floorY: 384, chest: true, enemies: [] }
   ].map((room, i) => ({ ...room, id: 91 + i, contactShadows: true }))
 };

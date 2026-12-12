@@ -131,8 +131,12 @@ DWR.Bestiary = (function () {
     el.querySelector(".bestiary-page").addEventListener("keydown", event => {
       if (event.key === "Escape") close();
     });
-    const first = index.querySelector("[data-kind]");
-    if (first) select(first);
+    const seen = index.querySelectorAll(`[data-location="${DWR.Screens.selectedLocation}"][data-kind]`);
+    const first = seen[seen.length - 1] ?? index.querySelector("[data-kind]");
+    if (first) {
+      select(first);
+      first.scrollIntoView({ block: "nearest" });
+    }
     back.focus();
   }
 

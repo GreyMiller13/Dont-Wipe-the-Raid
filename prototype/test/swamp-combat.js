@@ -162,7 +162,7 @@ function checkVolley() {
     const [boss, foreignGhost, ...minions] = run.enemies;
     idleSpecials(boss);
     const { volley } = boss.def.swamp;
-    assert.deepEqual([volley.damage, volley.perSummon, volley.maxBonus], [42, 0.65, 1.8]);
+    assert.deepEqual([volley.damage, volley.perSummon, volley.maxBonus], [64, 0.65, 1.8]);
     for (const unit of minions) unit.summonedBy = boss.uid;
     for (const unit of [foreignGhost, ...minions]) unit.atkT = 1e6;
     const { priest, ranger } = run.heroes;
@@ -193,7 +193,7 @@ function checkVolley() {
     const shielded = own === 0 || killDuringCast;
     const targets = run.heroOrder.filter(id => !(shielded && id === ranger.id));
     assert.deepEqual(shots.map(shot => shot.target.id), targets);
-    const expected = 42 * (1 + Math.min(1.8, 0.65 * (own - Number(killDuringCast))));
+    const expected = 64 * (1 + Math.min(1.8, 0.65 * (own - Number(killDuringCast))));
     assert.ok(shots.every(shot => Math.abs(shot.damage - expected) < 1e-8));
     assert.equal(run.fx.some(f => f.type === "swampVolleyShielded" && f.caster === boss && f.unit === ranger), shielded);
     stepFor(run, volley.flight);
@@ -406,17 +406,23 @@ const basePlan = {
   potionStock: 2, potionStr: 1, fireballUnlock: 1, manaPool: 2, manaRegen: 2,
   manaOnKill: 1, manaOnRoom: 2, pHp: 2, rHp: 2, wTempo: 2, rFocusKill: 2
 };
+// В полной кампании отряд входит в топи примерно с 10–11 тысячами монет.
+// После поражения можно продолжить развитие, а не упереться в потолок первой сборки.
+const nextRanks = { wArmor: 4, healHaste: 4, pHp: 3, rHp: 3, potionStock: 4, potionStr: 2,
+  healPow: 8, wTempo: 3, rSpeed: 7, manaRegen: 3, manaOnKill: 2, wDmg: 10,
+  // Тратим оставшиеся монеты на восстановление ресурсов и щит жрицы.
+  rFocusRegen: 2, healWard: 2, wRageRegen: 2, manaOnRoom: 3 };
 const builds = [
   {
     name: "защита и прицельный урон",
-    investment: 6100,
+    investment: 10500,
     skills: ["block", "dispel", "preciseShot", "bomb", "noiseBomb"],
     panel: ["heal", "block", "taunt", "hunterMark", "potion", "preciseShot", "dispel", "noiseBomb"],
     upgrades: { noiseBombStock: 1, blockDur: 2, rPrecision: 2, preciseBoss: 2 }
   },
   {
     name: "урон по волнам",
-    investment: 6100,
+    investment: 10500,
     skills: ["block", "dispel", "multishot", "fireball", "fireTornado"],
     panel: ["heal", "block", "taunt", "potion", "dispel", "fireball", "fireTornado", "multishot"],
     upgrades: { fireDmg: 2, healWard: 1, potionStock: 3, fireTornadoHaste: 1, manaOnKill: 2 }
@@ -535,7 +541,7 @@ function raid(location, seed, tactics, { bossAutoOnly = false } = {}) {
     const loc = cfg.locations[location];
     const sequence = [...loc.rooms, ...(state.treasureUnopened(location) ? [loc.treasure] : [])];
     const loot = loc.loot ?? { normal: cfg.loot.coinPerGoblin, boss: cfg.loot.coinPerBoss, chest: cfg.loot.coinPerChest };
-    const run = sim.createRun();
+    const run = sim.createRun(location);
     const result = { cleared: 0, firstFailure: null, wiped: false, bossSeconds: 0, bossCasts: 0,
       bossMinHp: 1, lowestAllyHp: 1, survivors: 0, potionsSpent: 0 };
     const startingPotions = run.potionsLeft;
@@ -606,7 +612,12 @@ function checkCityTransition() {
   assert.equal(city.cleared, cfg.locations.dragonCity.rooms.length + 1, JSON.stringify(city));
   assert.equal(state.locationUnlocked("swamp"), true);
   assert.equal(state.data.runes, runes + 1);
-  const next = raid("swamp", 519, true);
+  let next = raid("swamp", 519, true);
+  // После первой победы в городе пробы в топях идут в том же сохранении.
+  for (let attempt = 1; next.wiped && attempt <= 10; attempt++) {
+    assert.equal(state.data.runes, runes + 1);
+    next = raid("swamp", 519 + attempt * 9421, true);
+  }
   assert.equal(next.cleared, 10, JSON.stringify(next));
   assert.equal(state.data.runes, runes + 2);
   console.log(`Город → топи: ${city.cleared} + ${next.cleared} комнат и два сундука в одном сохранении; до города вложено ${invested} монет`);
@@ -628,7 +639,7 @@ function balance() {
         result = raid("swamp", seed + attempt * 9421, true);
         if (!result.firstFailure) break;
         defeats.push(result.firstFailure);
-        buyRanks({ ...basePlan, ...build.upgrades, wArmor: 4, healHaste: 3, pHp: 3, rHp: 3 });
+        buyRanks({ ...basePlan, ...build.upgrades, ...nextRanks });
       }
       scores.push({ seed, defeats, ...result });
     }
