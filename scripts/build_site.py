@@ -24,6 +24,7 @@ ASSET_PATTERNS = (
     "out/*.webp", "out/bestiary/*.webp", "out/skills/*.webp",
     "out/music/*.mp3", "out/music/CREDITS.txt", "out/favicon-lich.ico",
     "video/trailer-ru-720p.mp4",
+    "social/raid-preview.jpg",
     "out/arrow.png", "out/arrow-multishot.png", "out/arrow-precise.png", "out/chest-v2.png",
     "out/coin.png", "out/rune.png", "out/cursor-target.png", "out/icon-heal.png",
     "out/status-*.png", "out/menu-*.png", "out/map-*.png",
